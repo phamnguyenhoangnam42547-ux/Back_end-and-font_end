@@ -14,6 +14,7 @@ public class AppDbContext : DbContext, IAppDbContext
     public DbSet<Student> Students => Set<Student>();
     public DbSet<Contract> Contracts => Set<Contract>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
+    public DbSet<UtilityReading> UtilityReadings => Set<UtilityReading>();
     public DbSet<AppUser> Users => Set<AppUser>();
     public DbSet<GateAccessLog> GateLogs => Set<GateAccessLog>();
 
@@ -77,6 +78,21 @@ public class AppDbContext : DbContext, IAppDbContext
             e.Property(x => x.TotalAmount).HasPrecision(18, 0);
             e.HasOne(x => x.Contract).WithMany().HasForeignKey(x => x.ContractId).OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.ContractId, x.Month, x.Year }).IsUnique();
+        });
+
+        b.Entity<UtilityReading>(e =>
+        {
+            e.ToTable("utility_readings");
+            e.HasKey(x => x.Id);
+            e.Ignore(x => x.ElectricUsage);
+            e.Ignore(x => x.WaterUsage);
+            e.Property(x => x.PreviousElectric).HasPrecision(18, 2);
+            e.Property(x => x.PreviousWater).HasPrecision(18, 2);
+            e.Property(x => x.ElectricReading).HasPrecision(18, 2);
+            e.Property(x => x.WaterReading).HasPrecision(18, 2);
+            e.HasOne(x => x.Room).WithMany().HasForeignKey(x => x.RoomId).OnDelete(DeleteBehavior.Restrict);
+            // One reading per room per month.
+            e.HasIndex(x => new { x.RoomId, x.Month, x.Year }).IsUnique();
         });
 
         b.Entity<AppUser>(e =>

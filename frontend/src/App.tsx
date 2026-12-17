@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import {
   LayoutDashboard, Building2, Users, FileText, Receipt,
   DoorOpen, LogOut, Menu, X, RefreshCw, Search,
-  BedDouble, UserRound, FileCheck, Wallet
+  BedDouble, UserRound, FileCheck, Wallet, Zap, ChartColumn
 } from "lucide-react";
 
 import {
@@ -14,17 +14,18 @@ import {
   getContracts,
   getContract,
   getInvoices,
-  createContract,
-  renewContract,
-  terminateContract,
   type LoginResponse,
   type Room,
   type Student,
   type Contract,
-  type Invoice,
-  type CreateContractRequest,
-  type RenewContractRequest
+  type Invoice
 } from "./services/api";
+
+import InvoicesPage from "./features/billing/InvoicesPage";
+import MyInvoicesPage from "./features/billing/MyInvoicesPage";
+import ReadingsPage from "./features/billing/ReadingsPage";
+import DashboardPage from "./features/billing/DashboardPage";
+import GateLogsPage from "./features/billing/GateLogsPage";
 
 import "./App.css";
 
@@ -34,6 +35,9 @@ type Page =
   | "students"
   | "contracts"
   | "invoices"
+  | "readings"
+  | "dashboard"
+  | "my-invoices"
   | "gate";
 
 const menuItems = [
@@ -42,6 +46,9 @@ const menuItems = [
   { id: "students", label: "Sinh viên", icon: Users },
   { id: "contracts", label: "Hợp đồng", icon: FileText },
   { id: "invoices", label: "Hóa đơn", icon: Receipt },
+  { id: "readings", label: "Điện nước", icon: Zap },
+  { id: "dashboard", label: "Thống kê", icon: ChartColumn },
+  { id: "my-invoices", label: "Hóa đơn của tôi", icon: Receipt },
   { id: "gate", label: "Kiểm soát cổng", icon: DoorOpen },
 ] as const;
 
@@ -85,7 +92,10 @@ function App() {
   const [dataError, setDataError] = useState("");
   const [search, setSearch] = useState("");
 
+  const isStudent = account?.role === "Student";
+
   const loadData = async () => {
+    if (isStudent) return;
     setLoadingData(true);
     setDataError("");
 
@@ -126,6 +136,10 @@ function App() {
       void loadData();
     }
   }, [account]);
+
+  useEffect(() => {
+    if (isStudent) setPage("my-invoices");
+  }, [isStudent]);
 
   const handleLogin = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -257,6 +271,11 @@ function App() {
   const pageTitle =
     menuItems.find((item) => item.id === page)?.label ?? "Tổng quan";
 
+  // Sinh viên chỉ thấy "Hóa đơn của tôi"; nhân viên thấy các trang quản lý.
+  const visibleMenu = menuItems.filter((item) =>
+    isStudent ? item.id === "my-invoices" : item.id !== "my-invoices"
+  );
+
   return (
     <div className="app-shell">
       {mobileMenu && (
@@ -285,7 +304,7 @@ function App() {
         <div className="sidebar-label">MENU CHÍNH</div>
 
         <nav className="sidebar-nav">
-          {menuItems.map((item) => {
+          {visibleMenu.map((item) => {
             const Icon = item.icon;
 
             return (
@@ -550,28 +569,15 @@ function App() {
             </section>
           )}
 
-          {page === "invoices" && (
-            <section className="content-card table-card">
-              <div className="card-heading">
-                <div>
-                  <h3>Quản lý hóa đơn</h3>
-                  <p>{invoices.length} hóa đơn trong hệ thống</p>
-                </div>
-              </div>
-              <InvoiceTable invoices={invoices} />
-            </section>
-          )}
+          {page === "invoices" && <InvoicesPage />}
 
-          {page === "gate" && (
-            <section className="content-card empty-feature">
-              <DoorOpen size={42} />
-              <h3>Kiểm soát cổng ra vào</h3>
-              <p>
-                Backend đã hỗ trợ quét QR và xem nhật ký ra vào.
-                Giao diện quét QR sẽ được triển khai ở bước tiếp theo.
-              </p>
-            </section>
-          )}
+          {page === "readings" && <ReadingsPage />}
+
+          {page === "dashboard" && <DashboardPage />}
+
+          {page === "my-invoices" && <MyInvoicesPage />}
+
+          {page === "gate" && <GateLogsPage />}
 
           <footer className="page-footer">
             © 2026 DormHub · Dormitory Management System

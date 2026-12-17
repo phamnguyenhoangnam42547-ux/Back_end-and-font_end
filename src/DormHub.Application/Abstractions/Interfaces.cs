@@ -12,6 +12,7 @@ public interface IAppDbContext
     DbSet<Student> Students { get; }
     DbSet<Contract> Contracts { get; }
     DbSet<Invoice> Invoices { get; }
+    DbSet<UtilityReading> UtilityReadings { get; }
     DbSet<AppUser> Users { get; }
     DbSet<GateAccessLog> GateLogs { get; }
     DatabaseFacade Database { get; }

@@ -25,8 +25,24 @@ public record ContractDto(Guid Id, Guid StudentId, string StudentCode, string St
     ContractStatus Status, DateOnly? TerminatedOn);
 public record QrTokenDto(string Token, DateTime ExpiresAtUtc);
 
+// ---- Utility readings ----
+public record RecordReadingRequest(Guid RoomId, int Month, int Year, decimal ElectricReading, decimal WaterReading);
+public record UtilityReadingDto(Guid Id, Guid RoomId, string Building, string RoomNumber, int Month, int Year,
+    decimal PreviousElectric, decimal PreviousWater, decimal ElectricReading, decimal WaterReading,
+    decimal ElectricUsage, decimal WaterUsage, DateTime RecordedAtUtc);
+
 // ---- Invoices ----
-public record GenerateInvoicesRequest(Guid RoomId, int Month, int Year, decimal ElectricReading, decimal WaterReading);
+/// <summary>
+/// Readings may be omitted when the room's readings for the month were already recorded
+/// through <c>POST /api/readings</c>; otherwise both are required.
+/// </summary>
+public record GenerateInvoicesRequest(Guid RoomId, int Month, int Year, decimal? ElectricReading, decimal? WaterReading);
+public record BillShareDto(string StudentCode, string StudentName, decimal ElectricKwh, decimal WaterM3,
+    decimal ElectricAmount, decimal WaterAmount, decimal RoomFee, decimal TotalAmount);
+public record BillPreviewDto(Guid RoomId, string Building, string RoomNumber, int Month, int Year,
+    decimal PreviousElectric, decimal PreviousWater, decimal ElectricReading, decimal WaterReading,
+    decimal ElectricKwh, decimal WaterM3, decimal ElectricTotal, decimal WaterTotal,
+    int ResidentCount, bool AlreadyInvoiced, List<BillShareDto> Shares);
 public record InvoiceDto(Guid Id, Guid ContractId, string StudentCode, string StudentName, string Building,
     string RoomNumber, int Month, int Year, decimal ElectricKwh, decimal WaterM3,
     decimal ElectricAmount, decimal WaterAmount, decimal RoomFee, decimal TotalAmount,
@@ -35,3 +51,11 @@ public record InvoiceDto(Guid Id, Guid ContractId, string StudentCode, string St
 // ---- Gate ----
 public record GateScanRequest(string Token);
 public record GateScanResult(bool Granted, string Reason, string? StudentCode, string? StudentName, string? Room);
+public record GateLogDto(Guid Id, Guid? ContractId, DateTime ScannedAtUtc, bool Granted, string Reason,
+    string? StudentCode, string? StudentName, string? Room);
+
+// ---- Dashboard ----
+public record MonthlyRevenueDto(int Month, decimal Billed, decimal Collected);
+public record DashboardDto(int Year, int TotalRooms, int VacantRooms, int TotalBeds, int OccupiedBeds,
+    int StudentCount, int ActiveContracts, decimal TotalRevenue, decimal YearRevenue,
+    int UnpaidInvoices, decimal UnpaidAmount, int OverdueInvoices, List<MonthlyRevenueDto> Monthly);

@@ -1,0 +1,34 @@
+using Microsoft.EntityFrameworkCore;
+
+namespace DormHub.Infrastructure.Persistence;
+
+/// <summary>
+/// The project creates its schema with <c>EnsureCreated</c>, which never adds tables to a database that
+/// already exists. Tables introduced later are therefore created here with idempotent statements, so an
+/// existing database (Docker volume, pgAdmin) keeps working without being dropped.
+/// </summary>
+public static class SchemaUpgrades
+{
+    private const string CreateUtilityReadings = """
+        CREATE TABLE IF NOT EXISTS utility_readings (
+            "Id" uuid NOT NULL,
+            "RoomId" uuid NOT NULL,
+            "Month" integer NOT NULL,
+            "Year" integer NOT NULL,
+            "PreviousElectric" numeric(18,2) NOT NULL,
+            "PreviousWater" numeric(18,2) NOT NULL,
+            "ElectricReading" numeric(18,2) NOT NULL,
+            "WaterReading" numeric(18,2) NOT NULL,
+            "RecordedAtUtc" timestamp with time zone NOT NULL,
+            CONSTRAINT "PK_utility_readings" PRIMARY KEY ("Id"),
+            CONSTRAINT "FK_utility_readings_rooms_RoomId" FOREIGN KEY ("RoomId") REFERENCES rooms ("Id") ON DELETE RESTRICT
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS "IX_utility_readings_RoomId_Month_Year"
+            ON utility_readings ("RoomId", "Month", "Year");
+        """;
+
+    public static async Task ApplyAsync(AppDbContext db, CancellationToken ct = default)
+    {
+        await db.Database.ExecuteSqlRawAsync(CreateUtilityReadings, ct);
+    }
+}
