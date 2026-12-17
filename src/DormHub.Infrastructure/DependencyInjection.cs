@@ -31,7 +31,8 @@ public static class DependencyInjection
         services.AddScoped<StudentService>();
         services.AddScoped<RoomService>();
         services.AddScoped<ContractService>();
-        services.AddScoped<InvoiceService>();
+        services.AddScoped<BillingService>();
+        services.AddScoped<DashboardService>();
         services.AddScoped<GateService>();
         return services;
     }

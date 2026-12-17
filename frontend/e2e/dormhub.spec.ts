@@ -1,0 +1,58 @@
+import { expect, test } from "@playwright/test";
+import { createDormFixture, loginViaUi, STUDENT_PASSWORD } from "./helpers.ts";
+
+test("đăng nhập: sai mật khẩu bị từ chối, đúng mật khẩu vào trang tổng quan", async ({ page }) => {
+  await loginViaUi(page, "manager", "sai-mat-khau");
+  await expect(page.getByText("Đăng nhập thất bại")).toBeVisible();
+
+  await page.getByLabel("Mật khẩu").fill("Manager@123");
+  await page.getByRole("button", { name: "Đăng nhập" }).click();
+
+  await expect(page.getByRole("heading", { name: "Tổng quan", level: 1 })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Đăng xuất" })).toBeVisible();
+});
+
+test("xếp phòng: hợp đồng vừa tạo hiện trong danh sách và mở được chi tiết", async ({ page, request }) => {
+  // Giao diện hiện chỉ xem hợp đồng, nên việc xếp phòng được thực hiện qua API.
+  const dorm = await createDormFixture(request);
+
+  await loginViaUi(page, "manager", "Manager@123");
+  await page.getByRole("button", { name: "Hợp đồng" }).click();
+
+  const row = page.getByRole("row").filter({ hasText: dorm.studentCode });
+  await expect(row).toBeVisible();
+  await row.getByRole("button", { name: "Xem chi tiết" }).click();
+
+  const detail = page.locator(".contract-modal");
+  await expect(detail.getByText("Chi tiết hợp đồng")).toBeVisible();
+  await expect(detail.getByText(dorm.roomNumber)).toBeVisible();
+});
+
+test("hóa đơn: nhân viên thu tiền, sinh viên thấy hóa đơn của mình đã thanh toán", async ({ page, request }) => {
+  const dorm = await createDormFixture(request, { withInvoice: true });
+
+  // Nhân viên mở hóa đơn và thu tiền
+  await loginViaUi(page, "manager", "Manager@123");
+  await page.getByRole("button", { name: "Hóa đơn", exact: true }).click();
+
+  const row = page.getByRole("row").filter({ hasText: dorm.studentCode });
+  await expect(row.getByText("Chưa thanh toán")).toBeVisible();
+  await row.getByRole("button", { name: /Chi tiết hóa đơn/ }).click();
+
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText(/625\.000/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Thu tiền" }).click();
+  await dialog.getByRole("button", { name: "Xác nhận thanh toán" }).click();
+  await expect(dialog.getByText("Đã thanh toán")).toBeVisible();
+
+  // Sinh viên đăng nhập và chỉ thấy "Hóa đơn của tôi"
+  await page.getByRole("button", { name: "Đóng", exact: true }).click();
+  await page.getByRole("button", { name: "Đăng xuất" }).click();
+  await loginViaUi(page, dorm.studentCode, STUDENT_PASSWORD);
+
+  await expect(page.getByRole("heading", { name: "Hóa đơn của tôi", level: 1 })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Hợp đồng" })).toHaveCount(0);
+  const myRow = page.getByRole("row").filter({ hasText: "Đã thanh toán" });
+  await expect(myRow).toHaveCount(1);
+  await expect(myRow.getByText(/625\.000/)).toBeVisible();
+});

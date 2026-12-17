@@ -19,7 +19,10 @@ public class GateController : ControllerBase
     public async Task<ActionResult<GateScanResult>> Scan(GateScanRequest request, CancellationToken ct) =>
         Ok(await _gate.ScanAsync(request, ct));
 
+    /// <summary>Gate history, newest first. Filter by result, date range (yyyy-MM-dd, Vietnam time) and student code.</summary>
     [HttpGet("logs")]
-    public async Task<ActionResult<List<GateAccessLog>>> Logs([FromQuery] int take = 50, CancellationToken ct = default) =>
-        Ok(await _gate.RecentLogsAsync(take, ct));
+    public async Task<ActionResult<List<GateLogDto>>> Logs([FromQuery] int take = 50, [FromQuery] bool? granted = null,
+        [FromQuery(Name = "from")] DateOnly? fromDate = null, [FromQuery(Name = "to")] DateOnly? toDate = null,
+        [FromQuery] string? studentCode = null, CancellationToken ct = default) =>
+        Ok(await _gate.SearchLogsAsync(granted, fromDate, toDate, studentCode, take, ct));
 }

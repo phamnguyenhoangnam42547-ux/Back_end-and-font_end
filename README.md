@@ -14,7 +14,7 @@ Hệ thống xếp phòng, lập hợp đồng và thu tiền điện nước ch
 | 3 | Mã QR ra vào cổng hết hạn theo hợp đồng | `Contract.QrExpiresAtUtc`, `HmacQrTokenService`, `GateService` |
 
 **Chức năng mở rộng đã chọn**
-1. Tính tiền điện bậc thang + nước, chia đều theo số người trong phòng (`BillingCalculator`, `InvoiceService`).
+1. Tính tiền điện bậc thang + nước, chia đều theo số người trong phòng (`BillingCalculator`, `BillingService`).
 2. Gia hạn / chấm dứt hợp đồng và tự động chuyển hợp đồng quá hạn sang *Expired* mỗi giờ (`ContractExpiryWorker`).
 3. Nhật ký quét QR tại cổng, ghi cả lượt bị từ chối (`GateAccessLog`).
 

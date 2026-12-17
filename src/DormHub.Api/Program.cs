@@ -18,16 +18,22 @@ builder.Services.AddHostedService<ContractExpiryWorker>();
 
 builder.Services.AddControllers().AddJsonOptions(o =>
     o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
-// Cho phép frontend React kết nối với API
+// Cho phép frontend React kết nối với API.
+// Thêm domain triển khai (ví dụ Vercel) qua biến môi trường Cors__Origins, các domain cách nhau bằng dấu phẩy.
+var corsOrigins = new List<string>
+{
+    "http://localhost:5173",
+    "http://localhost:5174",
+    "http://localhost:5175"
+};
+corsOrigins.AddRange((builder.Configuration["Cors:Origins"] ?? string.Empty)
+    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+    .Select(origin => origin.TrimEnd('/')));
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("Frontend", policy =>
     {
-                policy.WithOrigins(
-            "http://localhost:5173",
-            "http://localhost:5174",
-            "http://localhost:5175"
-        )
+        policy.WithOrigins(corsOrigins.ToArray())
         .AllowAnyHeader()
         .AllowAnyMethod();
     });
@@ -118,6 +124,7 @@ using (var scope = app.Services.CreateScope())
         try
         {
             await db.Database.EnsureCreatedAsync();
+            await SchemaUpgrades.ApplyAsync(db);
             await DbSeeder.SeedAsync(db, scope.ServiceProvider.GetRequiredService<IPasswordHasher>(),
                 scope.ServiceProvider.GetRequiredService<IClock>());
             break;

@@ -1,7 +1,8 @@
 import axios from "axios";
 
+// Địa chỉ API: đặt VITE_API_URL khi triển khai (ví dụ trên Vercel), mặc định là API chạy local.
 const api = axios.create({
-  baseURL: "http://localhost:8080/api",
+  baseURL: import.meta.env.VITE_API_URL ?? "http://localhost:8080/api",
   headers: {
     "Content-Type": "application/json",
   },
@@ -253,7 +254,106 @@ export interface Invoice {
   paidAtUtc: string | null;
 }
 
+/** Bỏ trống hai chỉ số khi tháng đó đã được ghi chỉ số trước đó (POST /readings). */
 export interface GenerateInvoicesRequest {
+  roomId: string;
+  month: number;
+  year: number;
+  electricReading?: number | null;
+  waterReading?: number | null;
+}
+
+export interface InvoiceFilters {
+  month?: number;
+  year?: number;
+  status?: string;
+}
+
+export const getInvoices = async (
+  filters?: InvoiceFilters
+): Promise<Invoice[]> => {
+  const response = await api.get<Invoice[]>("/invoices", {
+    params: filters,
+  });
+  return response.data;
+};
+
+/** Hóa đơn của sinh viên đang đăng nhập. */
+export const getMyInvoices = async (): Promise<Invoice[]> => {
+  const response = await api.get<Invoice[]>("/me/invoices");
+  return response.data;
+};
+
+export const generateInvoices = async (
+  data: GenerateInvoicesRequest
+): Promise<Invoice[]> => {
+  const response = await api.post<Invoice[]>("/invoices/generate", data);
+  return response.data;
+};
+
+/** Thanh toán giả lập: thu ngân đánh dấu hóa đơn đã thu tiền. */
+export const payInvoice = async (id: string): Promise<Invoice> => {
+  const response = await api.post<Invoice>(`/invoices/${id}/pay`);
+  return response.data;
+};
+
+export interface BillShare {
+  studentCode: string;
+  studentName: string;
+  electricKwh: number;
+  waterM3: number;
+  electricAmount: number;
+  waterAmount: number;
+  roomFee: number;
+  totalAmount: number;
+}
+
+export interface BillPreview {
+  roomId: string;
+  building: string;
+  roomNumber: string;
+  month: number;
+  year: number;
+  previousElectric: number;
+  previousWater: number;
+  electricReading: number;
+  waterReading: number;
+  electricKwh: number;
+  waterM3: number;
+  electricTotal: number;
+  waterTotal: number;
+  residentCount: number;
+  alreadyInvoiced: boolean;
+  shares: BillShare[];
+}
+
+/** Tính thử tiền điện nước của một phòng, không lưu gì. */
+export const previewInvoices = async (
+  data: GenerateInvoicesRequest
+): Promise<BillPreview> => {
+  const response = await api.post<BillPreview>("/invoices/preview", data);
+  return response.data;
+};
+
+// ==================== UTILITY READINGS ====================
+
+export interface UtilityReading {
+  id: string;
+  roomId: string;
+  building: string;
+  roomNumber: string;
+  month: number;
+  year: number;
+  previousElectric: number;
+  previousWater: number;
+  electricReading: number;
+  waterReading: number;
+  electricUsage: number;
+  waterUsage: number;
+  recordedAtUtc: string;
+}
+
+export interface RecordReadingRequest {
   roomId: string;
   month: number;
   year: number;
@@ -261,27 +361,69 @@ export interface GenerateInvoicesRequest {
   waterReading: number;
 }
 
-export const getInvoices = async (): Promise<Invoice[]> => {
-  const response = await api.get<Invoice[]>("/invoices");
+export const getReadings = async (params?: {
+  roomId?: string;
+  year?: number;
+}): Promise<UtilityReading[]> => {
+  const response = await api.get<UtilityReading[]>("/readings", { params });
   return response.data;
 };
 
-export const generateInvoices = async (
-  data: GenerateInvoicesRequest
-) => {
-  const response = await api.post("/invoices/generate", data);
+export const recordReading = async (
+  data: RecordReadingRequest
+): Promise<UtilityReading> => {
+  const response = await api.post<UtilityReading>("/readings", data);
   return response.data;
 };
 
-export const payInvoice = async (id: string) => {
-  const response = await api.post(`/invoices/${id}/pay`);
+// ==================== DASHBOARD ====================
+
+export interface MonthlyRevenue {
+  month: number;
+  billed: number;
+  collected: number;
+}
+
+export interface Dashboard {
+  year: number;
+  totalRooms: number;
+  vacantRooms: number;
+  totalBeds: number;
+  occupiedBeds: number;
+  studentCount: number;
+  activeContracts: number;
+  totalRevenue: number;
+  yearRevenue: number;
+  unpaidInvoices: number;
+  unpaidAmount: number;
+  overdueInvoices: number;
+  monthly: MonthlyRevenue[];
+}
+
+export const getDashboard = async (year?: number): Promise<Dashboard> => {
+  const response = await api.get<Dashboard>("/dashboard", {
+    params: year ? { year } : {},
+  });
   return response.data;
+};
+
+// ==================== ERRORS ====================
+
+/** Lấy thông báo lỗi nghiệp vụ (ProblemDetails.detail) từ phản hồi của API. */
+export const getErrorMessage = (error: unknown, fallback: string): string => {
+  if (axios.isAxiosError(error)) {
+    const detail = (error.response?.data as { detail?: unknown } | undefined)
+      ?.detail;
+    if (typeof detail === "string" && detail) return detail;
+  }
+  return fallback;
 };
 
 // ==================== GATE ====================
 
 export interface GateLog {
   id?: string;
+  contractId?: string | null;
   granted?: boolean;
   reason?: string;
   studentCode?: string | null;
@@ -290,15 +432,24 @@ export interface GateLog {
   scannedAtUtc?: string;
 }
 
+export interface GateLogFilters {
+  granted?: boolean;
+  /** yyyy-MM-dd, giờ Việt Nam */
+  from?: string;
+  to?: string;
+  studentCode?: string;
+}
+
 export interface GateScanRequest {
   token: string;
 }
 
 export const getGateLogs = async (
-  take = 50
+  take = 50,
+  filters: GateLogFilters = {}
 ): Promise<GateLog[]> => {
   const response = await api.get<GateLog[]>("/gate/logs", {
-    params: { take },
+    params: { take, ...filters },
   });
   return response.data;
 };
