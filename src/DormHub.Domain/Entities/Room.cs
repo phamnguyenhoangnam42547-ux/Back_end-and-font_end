@@ -34,16 +34,27 @@ public class Room
         MonthlyPrice = monthlyPrice;
     }
 
+    /// <summary>Returns true when the room is available and still has at least one free bed.</summary>
+    public bool CanAccept(int currentOccupants) =>
+        Status == RoomStatus.Available && currentOccupants < Capacity;
+
     /// <summary>Business rule: a room never exceeds its capacity.</summary>
     public void EnsureCanAccommodate(int currentOccupants)
     {
         if (Status == RoomStatus.Maintenance)
             throw new BusinessRuleException($"Room {Number} is under maintenance.");
-        if (currentOccupants >= Capacity)
+        if (!CanAccept(currentOccupants))
             throw new BusinessRuleException($"Room {Number} is full ({currentOccupants}/{Capacity}).");
     }
 
     public void SetStatus(RoomStatus status) => Status = status;
+
+    public void ChangeMonthlyPrice(decimal newMonthlyPrice)
+    {
+        if (newMonthlyPrice < 0)
+            throw new BusinessRuleException("Room price cannot be negative.");
+        MonthlyPrice = newMonthlyPrice;
+    }
 
     public void ChangeCapacity(int newCapacity, int currentOccupants)
     {

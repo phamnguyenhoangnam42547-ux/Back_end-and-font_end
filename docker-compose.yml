@@ -16,14 +16,28 @@ services:
       timeout: 5s
       retries: 10
 
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   api:
     build: .
     restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     environment:
       ConnectionStrings__Default: Host=db;Port=5432;Database=${POSTGRES_DB:-dormhub};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD}
+      Redis__ConnectionString: redis:6379
       Jwt__Key: ${JWT_KEY:?set JWT_KEY in .env}
       Qr__Secret: ${QR_SECRET:?set QR_SECRET in .env}
       Cors__Origins: ${CORS_ORIGINS:-}

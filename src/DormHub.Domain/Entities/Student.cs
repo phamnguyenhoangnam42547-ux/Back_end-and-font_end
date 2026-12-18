@@ -16,12 +16,18 @@ public class Student
     {
         if (string.IsNullOrWhiteSpace(studentCode))
             throw new BusinessRuleException("Student code is required.");
+
+        StudentCode = studentCode.Trim();
+        Update(fullName, email, phone);
+    }
+
+    public void Update(string fullName, string? email, string? phone)
+    {
         if (string.IsNullOrWhiteSpace(fullName))
             throw new BusinessRuleException("Full name is required.");
 
-        StudentCode = studentCode.Trim();
         FullName = fullName.Trim();
-        Email = email?.Trim();
-        Phone = phone?.Trim();
+        Email = string.IsNullOrWhiteSpace(email) ? null : email.Trim();
+        Phone = string.IsNullOrWhiteSpace(phone) ? null : phone.Trim();
     }
 }

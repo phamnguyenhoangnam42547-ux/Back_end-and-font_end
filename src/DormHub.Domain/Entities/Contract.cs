@@ -63,6 +63,16 @@ public class Contract
             Status = ContractStatus.Expired;
     }
 
+    /// <summary>Moves an active contract to a different room while preserving contract dates.</summary>
+    public void TransferRoom(Guid newRoomId)
+    {
+        if (Status != ContractStatus.Active)
+            throw new BusinessRuleException("Only an active contract can be transferred to another room.");
+        if (newRoomId == RoomId)
+            throw new BusinessRuleException("Student is already assigned to this room.");
+        RoomId = newRoomId;
+    }
+
     /// <summary>The gate QR code of this contract stops working at the end of the last contract day (Vietnam time).</summary>
     public DateTime QrExpiresAtUtc() =>
         DateTime.SpecifyKind(EndDate.ToDateTime(TimeOnly.MaxValue).AddHours(-VietnamUtcOffsetHours), DateTimeKind.Utc);

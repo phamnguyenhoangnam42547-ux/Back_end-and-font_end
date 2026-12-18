@@ -28,4 +28,9 @@ public class StudentsController : ControllerBase
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<StudentDto>> Get(Guid id, CancellationToken ct) =>
         Ok(await _students.GetAsync(id, ct));
+
+    /// <summary>Update a student's profile details (full name, email, phone).</summary>
+    [HttpPut("{id:guid}")]
+    public async Task<ActionResult<StudentDto>> Update(Guid id, UpdateStudentRequest request, CancellationToken ct) =>
+        Ok(await _students.UpdateAsync(id, request, ct));
 }

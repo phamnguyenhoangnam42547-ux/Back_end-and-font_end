@@ -16,6 +16,7 @@ public class AppDbContext : DbContext, IAppDbContext
     public DbSet<Invoice> Invoices => Set<Invoice>();
     public DbSet<UtilityReading> UtilityReadings => Set<UtilityReading>();
     public DbSet<AppUser> Users => Set<AppUser>();
+    public DbSet<GateAccessCode> GateAccessCodes => Set<GateAccessCode>();
     public DbSet<GateAccessLog> GateLogs => Set<GateAccessLog>();
 
     protected override void OnModelCreating(ModelBuilder b)
@@ -103,6 +104,15 @@ public class AppDbContext : DbContext, IAppDbContext
             e.Property(x => x.PasswordHash).HasMaxLength(100).IsRequired();
             e.Property(x => x.Role).HasConversion<string>().HasMaxLength(20);
             e.HasIndex(x => x.Username).IsUnique();
+        });
+
+        b.Entity<GateAccessCode>(e =>
+        {
+            e.ToTable("gate_access_codes");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Token).HasMaxLength(500).IsRequired();
+            e.HasOne(x => x.Contract).WithMany().HasForeignKey(x => x.ContractId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => x.ContractId).IsUnique();
         });
 
         b.Entity<GateAccessLog>(e =>
