@@ -25,9 +25,11 @@ export default function InvoicesPage() {
   const [year, setYear] = useState("");
   const [status, setStatus] = useState("");
   const [invoices, setInvoices] = useState<Invoice[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [settledKey, setSettledKey] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState<Invoice | null>(null);
+  const filterKey = `${month}|${year}|${status}`;
+  const loading = settledKey !== filterKey;
 
   useEffect(() => {
     let cancelled = false;
@@ -36,24 +38,25 @@ export default function InvoicesPage() {
     if (year && Number(year) > 0) filters.year = Number(year);
     if (status) filters.status = status;
 
-    setLoading(true);
-    setError("");
     getInvoices(filters)
       .then((data) => {
-        if (!cancelled) setInvoices(data);
+        if (!cancelled) {
+          setInvoices(data);
+          setError("");
+        }
       })
       .catch((err: unknown) => {
         if (!cancelled)
           setError(getErrorMessage(err, "Không thể tải danh sách hóa đơn."));
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) setSettledKey(filterKey);
       });
 
     return () => {
       cancelled = true;
     };
-  }, [month, year, status]);
+  }, [month, year, status, filterKey]);
 
   const unpaidTotal = useMemo(
     () =>

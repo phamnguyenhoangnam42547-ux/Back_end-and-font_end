@@ -22,23 +22,25 @@ function Tile({ title, value, note, icon }: { title: string; value: string; note
 export default function DashboardPage() {
   const [year, setYear] = useState(() => String(new Date().getFullYear()));
   const [data, setData] = useState<Dashboard | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [settledYear, setSettledYear] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const loading = settledYear !== year;
 
   useEffect(() => {
     let cancelled = false;
     const parsed = Number(year);
-    setLoading(true);
-    setError("");
     getDashboard(Number.isInteger(parsed) && parsed >= 2000 ? parsed : undefined)
       .then((result) => {
-        if (!cancelled) setData(result);
+        if (!cancelled) {
+          setData(result);
+          setError("");
+        }
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(getErrorMessage(err, "Không thể tải số liệu thống kê."));
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) setSettledYear(year);
       });
     return () => {
       cancelled = true;

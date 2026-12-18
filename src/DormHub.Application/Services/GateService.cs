@@ -80,9 +80,9 @@ public class GateService
         }
         if (!string.IsNullOrWhiteSpace(studentCode))
         {
-            var code = studentCode.Trim();
+            var code = studentCode.Trim().ToLower();
             var contractIds = await _db.Contracts
-                .Where(c => c.Student!.StudentCode == code)
+                .Where(c => c.Student!.StudentCode.ToLower() == code)
                 .Select(c => c.Id)
                 .ToListAsync(ct);
             query = query.Where(l => l.ContractId != null && contractIds.Contains(l.ContractId.Value));

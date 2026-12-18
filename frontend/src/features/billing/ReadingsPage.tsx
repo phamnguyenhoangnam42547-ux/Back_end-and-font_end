@@ -40,10 +40,7 @@ export default function ReadingsPage() {
   }, []);
 
   const loadHistory = useCallback(async (id: string) => {
-    if (!id) {
-      setHistory([]);
-      return;
-    }
+    if (!id) return;
     try {
       setHistory(await getReadings({ roomId: id }));
     } catch (err) {
@@ -52,10 +49,22 @@ export default function ReadingsPage() {
   }, []);
 
   useEffect(() => {
-    void loadHistory(roomId);
-  }, [roomId, loadHistory]);
+    if (!roomId) return;
+    let cancelled = false;
+    getReadings({ roomId })
+      .then((data) => {
+        if (!cancelled) setHistory(data);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setError(getErrorMessage(err, "Không thể tải lịch sử chỉ số."));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [roomId]);
 
-  const lastReading = history[0];
+  const visibleHistory = roomId ? history : [];
+  const lastReading = visibleHistory[0];
 
   /** Kiểm tra form; trả về yêu cầu gửi lên API hoặc null nếu có lỗi. */
   const buildRequest = () => {
@@ -252,10 +261,10 @@ export default function ReadingsPage() {
           <div className="card-heading">
             <div>
               <h3>Lịch sử chỉ số của phòng</h3>
-              <p>{history.length} lần ghi</p>
+              <p>{visibleHistory.length} lần ghi</p>
             </div>
           </div>
-          {history.length === 0 ? (
+          {visibleHistory.length === 0 ? (
             <div className="empty-table">Phòng này chưa có chỉ số nào.</div>
           ) : (
             <div className="table-scroll">
@@ -271,7 +280,7 @@ export default function ReadingsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {history.map((reading) => (
+                  {visibleHistory.map((reading) => (
                     <tr key={reading.id}>
                       <td>{periodLabel(reading.month, reading.year)}</td>
                       <td>{reading.electricReading}</td>

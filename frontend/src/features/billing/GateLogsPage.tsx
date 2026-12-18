@@ -15,8 +15,10 @@ export default function GateLogsPage() {
   const [to, setTo] = useState("");
   const [studentCode, setStudentCode] = useState("");
   const [logs, setLogs] = useState<GateLog[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [settledKey, setSettledKey] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const filterKey = `${result}|${from}|${to}|${studentCode}`;
+  const loading = settledKey !== filterKey;
 
   useEffect(() => {
     let cancelled = false;
@@ -26,22 +28,23 @@ export default function GateLogsPage() {
     if (to) filters.to = to;
     if (studentCode.trim()) filters.studentCode = studentCode.trim();
 
-    setLoading(true);
-    setError("");
     getGateLogs(100, filters)
       .then((data) => {
-        if (!cancelled) setLogs(data);
+        if (!cancelled) {
+          setLogs(data);
+          setError("");
+        }
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(getErrorMessage(err, "Không thể tải lịch sử ra vào."));
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) setSettledKey(filterKey);
       });
     return () => {
       cancelled = true;
     };
-  }, [result, from, to, studentCode]);
+  }, [result, from, to, studentCode, filterKey]);
 
   return (
     <section className="content-card table-card">

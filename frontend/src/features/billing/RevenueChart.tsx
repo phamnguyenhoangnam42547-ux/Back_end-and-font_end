@@ -12,7 +12,7 @@ const PAD = { top: 16, right: 12, bottom: 30, left: 12 };
 
 /** Biểu đồ cột (SVG thuần): doanh thu đã lập hóa đơn và đã thu theo từng tháng. */
 export default function RevenueChart({ data }: Props) {
-  const max = Math.max(1, ...data.map((item) => item.billed));
+  const max = Math.max(1, ...data.map((item) => Math.max(item.billed, item.collected)));
   const innerWidth = WIDTH - PAD.left - PAD.right;
   const innerHeight = HEIGHT - PAD.top - PAD.bottom;
   const slot = innerWidth / Math.max(1, data.length);

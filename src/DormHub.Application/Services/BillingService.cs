@@ -155,6 +155,7 @@ public class BillingService
 
         var createdIds = invoices.Select(x => x.Id).ToList();
         return await _db.Invoices.Where(i => createdIds.Contains(i.Id))
+            .OrderBy(i => i.Contract!.Student!.StudentCode)
             .Select(Projection).ToListAsync(ct);
     }
 
@@ -167,7 +168,10 @@ public class BillingService
         if (status is not null) query = query.Where(i => i.Status == status);
         if (studentId is not null) query = query.Where(i => i.Contract!.StudentId == studentId);
 
-        return await query.OrderByDescending(i => i.Year).ThenByDescending(i => i.Month)
+        return await query
+            .OrderByDescending(i => i.Year)
+            .ThenByDescending(i => i.Month)
+            .ThenBy(i => i.Contract!.Student!.StudentCode)
             .Select(Projection).ToListAsync(ct);
     }
 

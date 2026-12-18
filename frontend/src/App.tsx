@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   LayoutDashboard, Building2, Users, FileText, Receipt,
   DoorOpen, LogOut, Menu, X, RefreshCw, Search,
@@ -77,7 +77,9 @@ function App() {
       : null;
   });
 
-  const [page, setPage] = useState<Page>("overview");
+  const [page, setPage] = useState<Page>(() =>
+    localStorage.getItem("dormhub_role") === "Student" ? "my-invoices" : "overview"
+  );
   const [mobileMenu, setMobileMenu] = useState(false);
 
   const [rooms, setRooms] = useState<Room[]>([]);
@@ -94,7 +96,7 @@ function App() {
 
   const isStudent = account?.role === "Student";
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     if (isStudent) return;
     setLoadingData(true);
     setDataError("");
@@ -129,17 +131,34 @@ function App() {
     }
 
     setLoadingData(false);
-  };
-
-  useEffect(() => {
-    if (account) {
-      void loadData();
-    }
-  }, [account]);
-
-  useEffect(() => {
-    if (isStudent) setPage("my-invoices");
   }, [isStudent]);
+
+  useEffect(() => {
+    if (!account || isStudent) return;
+    let cancelled = false;
+    Promise.allSettled([
+      getRooms(),
+      getStudents(),
+      getContracts(),
+      getInvoices(),
+    ]).then((results) => {
+      if (cancelled) return;
+      if (results[0].status === "fulfilled") setRooms(results[0].value);
+      if (results[1].status === "fulfilled") setStudents(results[1].value);
+      if (results[2].status === "fulfilled") setContracts(results[2].value);
+      if (results[3].status === "fulfilled") setInvoices(results[3].value);
+      if (results.every((item) => item.status === "rejected")) {
+        setDataError(
+          "Không thể tải dữ liệu. Vui lòng kiểm tra kết nối API và đăng nhập."
+        );
+      } else {
+        setDataError("");
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [account, isStudent]);
 
   const handleLogin = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -154,6 +173,7 @@ function App() {
       setLoadingLogin(true);
       const result = await login(username.trim(), password);
       setAccount(result);
+      setPage(result.role === "Student" ? "my-invoices" : "overview");
       setPassword("");
     } catch {
       setError("Đăng nhập thất bại. Vui lòng kiểm tra tài khoản, mật khẩu và kết nối API.");
@@ -326,9 +346,15 @@ function App() {
 
         <div className="sidebar-bottom">
           <div className="admin-profile">
-            <div className="admin-avatar">A</div>
+            <div className="admin-avatar">{account.role[0] ?? "U"}</div>
             <div>
-              <strong>Administrator</strong>
+              <strong>
+                {account.role === "Student"
+                  ? "Sinh viên"
+                  : account.role === "Manager"
+                  ? "Quản lý"
+                  : "Administrator"}
+              </strong>
               <span>{account.role}</span>
             </div>
           </div>
@@ -357,15 +383,17 @@ function App() {
           </div>
 
           <div className="header-actions">
-            <button
-              className="refresh-button"
-              onClick={() => void loadData()}
-              disabled={loadingData}
-            >
-              <RefreshCw size={17} className={loadingData ? "spinning" : ""} />
-              Làm mới
-            </button>
-            <div className="header-avatar">A</div>
+            {!isStudent && (
+              <button
+                className="refresh-button"
+                onClick={() => void loadData()}
+                disabled={loadingData}
+              >
+                <RefreshCw size={17} className={loadingData ? "spinning" : ""} />
+                Làm mới
+              </button>
+            )}
+            <div className="header-avatar">{account.role[0] ?? "U"}</div>
           </div>
         </header>
 
