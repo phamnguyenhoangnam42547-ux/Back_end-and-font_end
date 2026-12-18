@@ -29,6 +29,7 @@ public static class SchemaUpgrades
 
     public static async Task ApplyAsync(AppDbContext db, CancellationToken ct = default)
     {
+        if (!db.Database.IsRelational()) return;
         await db.Database.ExecuteSqlRawAsync(CreateUtilityReadings, ct);
     }
 }

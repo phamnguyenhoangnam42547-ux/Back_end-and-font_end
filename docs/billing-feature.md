@@ -14,6 +14,7 @@ Phần việc của Thành viên 2 (Kiên). Nhánh: `feature/invoice`.
 | Dashboard quản trị | `DashboardService`, `DashboardController` | `DashboardPage` + `RevenueChart` (menu **Thống kê**) |
 | Lịch sử ra vào cổng, có bộ lọc | `GateService.SearchLogsAsync`, `GET /api/gate/logs` | `GateLogsPage` (menu **Kiểm soát cổng**) |
 | Ghi log khi tạo hóa đơn, thanh toán, ghi chỉ số | `ILogger<BillingService>` | |
+| Kiểm thử tích hợp API hóa đơn, thanh toán, thống kê, cổng | `BillingIntegrationTests` (`WebApplicationFactory`) | |
 
 ## API mới / thay đổi
 

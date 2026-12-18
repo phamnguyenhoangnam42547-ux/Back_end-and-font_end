@@ -1,6 +1,6 @@
 # DormHub – Quản lý ký túc xá (ĐT02)
 
-![CI](https://github.com/<ten-tai-khoan>/<ten-kho>/actions/workflows/ci.yml/badge.svg)
+![CI](https://github.com/phamnguyenhoangnam42547-ux/Back_end-and-font_end/actions/workflows/ci.yml/badge.svg)
 
 Bài tập lớn học phần **Phát triển phần mềm hướng đối tượng (IN4211)** – Trường Đại học Đồng Tháp.
 Hệ thống xếp phòng, lập hợp đồng và thu tiền điện nước cho sinh viên ở ký túc xá.
@@ -83,17 +83,26 @@ Cách dùng Swagger: gọi `POST /api/auth/login`, copy `accessToken`, bấm **A
 ## Chạy kiểm thử và độ bao phủ
 
 ```bash
+# Backend (xUnit: unit test + integration test WebApplicationFactory)
 dotnet test --collect:"XPlat Code Coverage" --results-directory ./coverage
+
+# Frontend (Vitest + Playwright)
+cd frontend
+npm ci
+npm test
+npm run e2e   # cần backend đang chạy ở http://localhost:8080
 ```
 
-Báo cáo tổng hợp tạo bằng `reportgenerator` (xem `.github/workflows/ci.yml`).
+Báo cáo tổng hợp tạo bằng `reportgenerator` (xem `.github/workflows/ci.yml`). Chi tiết phần điện nước, hoá đơn, thanh toán, dashboard, lịch sử ra vào và triển khai Vercel xem thêm tại [docs/billing-feature.md](docs/billing-feature.md).
 
 ## Bảng phân công
 
 | STT | MSSV | Họ và tên | Nhiệm vụ phụ trách (chức năng, lớp, tệp) |
 |-----|------|-----------|-------------------------------------------|
-| 1 | | Trần Minh Trung Kiên | *(điền theo Bảng 2 của đề bài)* |
-| 2 | | | |
+| 1 | 0024418255 | Trần Minh Trung Kiên | Điện nước, hoá đơn, thanh toán giả lập, thống kê, lịch sử ra vào (`UtilityReading`, `Invoice`, `GateAccessLog`, `BillingService`, `DashboardService`, `GateService.SearchLogsAsync`, `ReadingsController`, `InvoicesController`, `DashboardController`, `GateController`); giao diện (`frontend/src/features/billing/*`: `ReadingsPage`, `InvoicesPage`, `InvoiceDetail`, `MyInvoicesPage`, `DashboardPage`, `RevenueChart`, `GateLogsPage`); kiểm thử (`BillingServiceTests`, `BillingIntegrationTests`, `invoices.test.tsx`, `dormhub.spec.ts`); cấu hình Vercel (`frontend/vercel.json`) |
+| 2 | | Nam | *(Thành viên tự điền MSSV, họ tên đầy đủ và tệp phụ trách theo Bảng 2)* |
+| 3 | | Huỳnh Như | *(Thành viên tự điền MSSV, họ tên đầy đủ và tệp phụ trách theo Bảng 2)* |
+| 4 | | Thiện | *(Thành viên tự điền MSSV, họ tên đầy đủ và tệp phụ trách theo Bảng 2)* |
 
 ## Ghi chú kỹ thuật
 
