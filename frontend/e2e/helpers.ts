@@ -20,7 +20,8 @@ export async function loginViaUi(page: Page, username: string, password: string)
   await page.getByRole("button", { name: "Đăng nhập" }).click();
 }
 
-const isoDate = (date: Date) => date.toISOString().slice(0, 10);
+const isoDate = (date: Date) =>
+  date.toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
 
 export interface DormFixture {
   studentCode: string;

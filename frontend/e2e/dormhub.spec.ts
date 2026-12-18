@@ -25,7 +25,8 @@ test("xếp phòng: hợp đồng vừa tạo hiện trong danh sách và mở �
 
   const detail = page.locator(".contract-modal");
   await expect(detail.getByText("Chi tiết hợp đồng")).toBeVisible();
-  await expect(detail.getByText(dorm.roomNumber)).toBeVisible();
+  await expect(detail.getByText(dorm.studentCode, { exact: true })).toBeVisible();
+  await expect(detail.getByText(dorm.roomNumber, { exact: true })).toBeVisible();
 });
 
 test("hóa đơn: nhân viên thu tiền, sinh viên thấy hóa đơn của mình đã thanh toán", async ({ page, request }) => {

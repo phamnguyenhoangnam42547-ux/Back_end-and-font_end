@@ -418,7 +418,7 @@ public class GateHistoryTests
         await _f.Gate.ScanAsync(new GateScanRequest(token1));
         await _f.Gate.ScanAsync(new GateScanRequest(token2));
 
-        var logs = await _f.Gate.SearchLogsAsync(null, null, null, " SV002 ", 50);
+        var logs = await _f.Gate.SearchLogsAsync(null, null, null, " sv002 ", 50);
 
         var only = Assert.Single(logs);
         Assert.Equal("SV002", only.StudentCode);
