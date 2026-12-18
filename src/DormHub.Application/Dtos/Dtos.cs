@@ -1,4 +1,6 @@
+using System.ComponentModel.DataAnnotations;
 using DormHub.Domain;
+using DormHub.Domain.Entities;
 
 namespace DormHub.Application.Dtos;
 
@@ -16,6 +18,17 @@ public record BuildingDto(Guid Id, string Name, string? Address);
 public record CreateRoomRequest(Guid BuildingId, string Number, int Capacity, decimal MonthlyPrice);
 public record UpdateRoomRequest(int? Capacity, RoomStatus? Status);
 public record RoomDto(Guid Id, string Building, string Number, int Capacity, int Occupied, decimal MonthlyPrice, RoomStatus Status);
+
+// ---- Dormitory applications ----
+public record SubmitApplicationRequest(DateOnly StartDate, DateOnly EndDate,
+    [StringLength(DormApplication.MaxRoomTypeLength)] string? PreferredRoomType,
+    [StringLength(DormApplication.MaxNoteLength)] string? Note);
+public record RejectApplicationRequest(
+    [Required, StringLength(DormApplication.MaxRejectReasonLength, MinimumLength = DormApplication.MinRejectReasonLength)]
+    string Reason);
+public record ApplicationDto(Guid Id, Guid StudentId, string StudentCode, string StudentName,
+    DateOnly StartDate, DateOnly EndDate, string? PreferredRoomType, string? Note,
+    ApplicationStatus Status, string? RejectReason, DateTime SubmittedAtUtc, DateTime? ReviewedAtUtc);
 
 // ---- Contracts ----
 public record CreateContractRequest(Guid StudentId, Guid RoomId, DateOnly StartDate, DateOnly EndDate);

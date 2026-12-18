@@ -27,9 +27,30 @@ public static class SchemaUpgrades
             ON utility_readings ("RoomId", "Month", "Year");
         """;
 
+    private const string CreateDormApplications = """
+        CREATE TABLE IF NOT EXISTS dorm_applications (
+            "Id" uuid NOT NULL,
+            "StudentId" uuid NOT NULL,
+            "StartDate" date NOT NULL,
+            "EndDate" date NOT NULL,
+            "PreferredRoomType" character varying(50),
+            "Note" character varying(500),
+            "Status" character varying(20) NOT NULL,
+            "RejectReason" character varying(300),
+            "SubmittedAtUtc" timestamp with time zone NOT NULL,
+            "ReviewedAtUtc" timestamp with time zone,
+            "ReviewedBy" uuid,
+            CONSTRAINT "PK_dorm_applications" PRIMARY KEY ("Id"),
+            CONSTRAINT "FK_dorm_applications_students_StudentId" FOREIGN KEY ("StudentId") REFERENCES students ("Id") ON DELETE RESTRICT
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS "IX_dorm_applications_StudentId"
+            ON dorm_applications ("StudentId") WHERE "Status" = 'Pending';
+        """;
+
     public static async Task ApplyAsync(AppDbContext db, CancellationToken ct = default)
     {
         if (!db.Database.IsRelational()) return;
         await db.Database.ExecuteSqlRawAsync(CreateUtilityReadings, ct);
+        await db.Database.ExecuteSqlRawAsync(CreateDormApplications, ct);
     }
 }

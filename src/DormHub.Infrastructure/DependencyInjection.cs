@@ -30,6 +30,7 @@ public static class DependencyInjection
         services.AddScoped<AuthService>();
         services.AddScoped<StudentService>();
         services.AddScoped<RoomService>();
+        services.AddScoped<ApplicationService>();
         services.AddScoped<ContractService>();
         services.AddScoped<BillingService>();
         services.AddScoped<DashboardService>();

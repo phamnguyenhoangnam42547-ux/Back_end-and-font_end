@@ -12,6 +12,7 @@ public class AppDbContext : DbContext, IAppDbContext
     public DbSet<Building> Buildings => Set<Building>();
     public DbSet<Room> Rooms => Set<Room>();
     public DbSet<Student> Students => Set<Student>();
+    public DbSet<DormApplication> Applications => Set<DormApplication>();
     public DbSet<Contract> Contracts => Set<Contract>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
     public DbSet<UtilityReading> UtilityReadings => Set<UtilityReading>();
@@ -51,6 +52,20 @@ public class AppDbContext : DbContext, IAppDbContext
             e.Property(x => x.Email).HasMaxLength(150);
             e.Property(x => x.Phone).HasMaxLength(20);
             e.HasIndex(x => x.StudentCode).IsUnique();
+        });
+
+        b.Entity<DormApplication>(e =>
+        {
+            e.ToTable("dorm_applications");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.PreferredRoomType).HasMaxLength(DormApplication.MaxRoomTypeLength);
+            e.Property(x => x.Note).HasMaxLength(DormApplication.MaxNoteLength);
+            e.Property(x => x.RejectReason).HasMaxLength(DormApplication.MaxRejectReasonLength);
+            // Concurrency token: two people cannot both process the same pending application.
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20).IsConcurrencyToken();
+            e.HasOne(x => x.Student).WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
+            // Database-level guard: at most one Pending application per student.
+            e.HasIndex(x => x.StudentId).IsUnique().HasFilter("\"Status\" = 'Pending'");
         });
 
         b.Entity<Contract>(e =>

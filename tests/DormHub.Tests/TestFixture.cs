@@ -33,6 +33,7 @@ public class TestFixture
     public AuthService Auth { get; }
     public StudentService Students { get; }
     public RoomService Rooms { get; }
+    public ApplicationService Applications { get; }
     public ContractService Contracts { get; }
     public BillingService Invoices { get; }
     public DashboardService Dashboard { get; }
@@ -52,6 +53,7 @@ public class TestFixture
         Auth = new AuthService(Db, Hasher, Tokens);
         Students = new StudentService(Db, Hasher);
         Rooms = new RoomService(Db, Clock);
+        Applications = new ApplicationService(Db, Clock, NullLogger<ApplicationService>.Instance);
         Contracts = new ContractService(Db, Clock, Qr, new FakeQrRenderer());
         Invoices = new BillingService(Db, Clock, NullLogger<BillingService>.Instance);
         Dashboard = new DashboardService(Db, Clock);
