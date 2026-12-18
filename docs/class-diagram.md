@@ -27,6 +27,19 @@ classDiagram
         +string? Email
         +string? Phone
     }
+    class DormApplication {
+        +Guid Id
+        +DateOnly StartDate
+        +DateOnly EndDate
+        +string? PreferredRoomType
+        +string? Note
+        +ApplicationStatus Status
+        +string? RejectReason
+        +Submit(...)$ DormApplication
+        +Approve(Guid, DateTime)
+        +Reject(Guid, string, DateTime)
+        +Cancel()
+    }
     class Contract {
         +Guid Id
         +DateOnly StartDate
@@ -67,6 +80,7 @@ classDiagram
     }
 
     Building "1" --> "*" Room
+    Student "1" --> "*" DormApplication
     Student "1" --> "*" Contract
     Room "1" --> "*" Contract
     Contract "1" --> "*" Invoice
