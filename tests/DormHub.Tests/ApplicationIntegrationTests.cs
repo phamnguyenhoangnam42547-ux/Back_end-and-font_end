@@ -131,6 +131,13 @@ public class ApplicationIntegrationTests
         var ended = await terminated.Content.ReadFromJsonAsync<ContractDto>(JsonOptions);
         Assert.Equal((ContractStatus.Terminated, "Moved out"), (ended!.Status, ended.TerminationReason));
         Assert.Equal(HttpStatusCode.Conflict, (await manager.PostAsync(terminateUrl, null)).StatusCode);
+
+        // History: staff only, names the account that approved and terminated.
+        var historyUrl = $"/api/contracts/{contracts[0].Id}/history";
+        Assert.Equal(HttpStatusCode.Forbidden, (await student.GetAsync(historyUrl)).StatusCode);
+        var history = await manager.GetFromJsonAsync<List<ContractHistoryDto>>(historyUrl, JsonOptions);
+        Assert.Equal(2, history!.Count);
+        Assert.All(history, h => Assert.Equal("manager", h.PerformedBy));
     }
 
     [Fact]

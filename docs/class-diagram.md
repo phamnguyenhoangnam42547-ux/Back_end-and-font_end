@@ -58,6 +58,14 @@ classDiagram
         +MarkExpired()
         +QrExpiresAtUtc() DateTime
     }
+    class ContractHistory {
+        +ContractAction Action
+        +DateOnly? OldEndDate
+        +DateOnly EndDate
+        +string? Note
+        +Guid? PerformedBy
+        +DateTime OccurredAtUtc
+    }
     class Invoice {
         +int Month
         +int Year
@@ -90,6 +98,7 @@ classDiagram
     Student "1" --> "*" Contract
     Room "1" --> "*" Contract
     Contract "1" --> "*" Invoice
+    Contract "1" --> "*" ContractHistory
     Contract "0..1" <-- "*" GateAccessLog
     Student "0..1" <-- "1" AppUser
     Invoice ..> BillingCalculator : giá trị do service tính

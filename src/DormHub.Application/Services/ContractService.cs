@@ -34,8 +34,9 @@ public class ContractService
     /// Extra change to save together with the contract, run once every rule has passed
     /// (for example marking the dormitory application as approved).
     /// </param>
+    /// <param name="actorId">Account doing this, written to the contract history.</param>
     public async Task<ContractDto> CreateAsync(CreateContractRequest request, CancellationToken ct = default,
-        Action? beforeSave = null)
+        Action? beforeSave = null, Guid? actorId = null)
     {
         var useTransaction = _db.Database.IsRelational();
         var tx = useTransaction ? await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct) : null;
@@ -60,6 +61,7 @@ public class ContractService
             var contract = Contract.Create(student.Id, room.Id, request.StartDate, request.EndDate, today,
                 await NextContractNumberAsync(today.Year, ct), room.MonthlyPrice);
             beforeSave?.Invoke();
+            Record(contract, ContractAction.Created, actorId);
             _db.Contracts.Add(contract);
             await _db.SaveChangesAsync(ct);
             if (tx is not null) await tx.CommitAsync(ct);
@@ -106,11 +108,25 @@ public class ContractService
             c.EndDate.DayNumber - c.StartDate.DayNumber, c.Status, c.TerminatedOn, c.TerminationReason);
     }
 
+    /// <summary>Everything that happened to a contract, newest first.</summary>
+    public async Task<List<ContractHistoryDto>> GetHistoryAsync(Guid id, CancellationToken ct = default)
+    {
+        await FindAsync(id, ct);
+        return await _db.ContractHistories
+            .Where(h => h.ContractId == id)
+            .OrderByDescending(h => h.OccurredAtUtc)
+            .Select(h => new ContractHistoryDto(h.Action, h.OldEndDate, h.EndDate, h.Note,
+                _db.Users.Where(u => u.Id == h.PerformedBy).Select(u => u.Username).FirstOrDefault(),
+                h.OccurredAtUtc))
+            .ToListAsync(ct);
+    }
+
     /// <summary>
     /// Ends a contract early (checkout), which frees the bed.
     /// Rule: the student must first pay every invoice, including those of earlier contracts.
     /// </summary>
-    public async Task<ContractDto> TerminateAsync(Guid id, string? reason = null, CancellationToken ct = default)
+    public async Task<ContractDto> TerminateAsync(Guid id, string? reason = null, CancellationToken ct = default,
+        Guid? actorId = null)
     {
         var contract = await FindAsync(id, ct);
         var unpaid = await _db.Invoices.CountAsync(
@@ -120,14 +136,18 @@ public class ContractService
                 $"The student still has {unpaid} unpaid invoice(s); collect them before terminating the contract.");
 
         contract.Terminate(_clock.Today, reason);
+        Record(contract, ContractAction.Terminated, actorId);
         await _db.SaveChangesAsync(ct);
         return await GetAsync(id, ct);
     }
 
-    public async Task<ContractDto> RenewAsync(Guid id, RenewContractRequest request, CancellationToken ct = default)
+    public async Task<ContractDto> RenewAsync(Guid id, RenewContractRequest request, CancellationToken ct = default,
+        Guid? actorId = null)
     {
         var contract = await FindAsync(id, ct);
+        var oldEndDate = contract.EndDate;
         contract.Renew(request.NewEndDate, _clock.Today);
+        Record(contract, ContractAction.Renewed, actorId, oldEndDate);
         await _db.SaveChangesAsync(ct);
         return await GetAsync(id, ct);
     }
@@ -139,6 +159,7 @@ public class ContractService
         var overdue = await _db.Contracts
             .Where(c => c.Status == ContractStatus.Active && c.EndDate < today)
             .ToListAsync(ct);
+        foreach (var c in overdue) Record(c, ContractAction.Expired, actorId: null);
         foreach (var c in overdue) c.MarkExpired();
         await _db.SaveChangesAsync(ct);
         return overdue.Count;
@@ -166,6 +187,10 @@ public class ContractService
     private async Task<Contract> FindAsync(Guid id, CancellationToken ct) =>
         await _db.Contracts.FirstOrDefaultAsync(c => c.Id == id, ct)
         ?? throw new NotFoundException("Contract not found.");
+
+    /// <summary>Adds a history line; the caller's SaveChanges stores it together with the change itself.</summary>
+    private void Record(Contract contract, ContractAction action, Guid? actorId, DateOnly? oldEndDate = null) =>
+        _db.ContractHistories.Add(new ContractHistory(contract, action, actorId, _clock.UtcNow, oldEndDate));
 
     /// <summary>
     /// Contracts are never deleted, so counting them gives the next number of the year. Two simultaneous

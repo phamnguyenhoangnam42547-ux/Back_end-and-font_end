@@ -14,6 +14,7 @@ public class AppDbContext : DbContext, IAppDbContext
     public DbSet<Student> Students => Set<Student>();
     public DbSet<DormApplication> Applications => Set<DormApplication>();
     public DbSet<Contract> Contracts => Set<Contract>();
+    public DbSet<ContractHistory> ContractHistories => Set<ContractHistory>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
     public DbSet<UtilityReading> UtilityReadings => Set<UtilityReading>();
     public DbSet<AppUser> Users => Set<AppUser>();
@@ -82,6 +83,15 @@ public class AppDbContext : DbContext, IAppDbContext
             // Database-level guard: at most one Active contract per student.
             e.HasIndex(x => x.StudentId).IsUnique().HasFilter("\"Status\" = 'Active'");
             e.HasIndex(x => x.RoomId);
+        });
+
+        b.Entity<ContractHistory>(e =>
+        {
+            e.ToTable("contract_histories");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Action).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Note).HasMaxLength(Contract.MaxTerminationReasonLength);
+            e.HasOne(x => x.Contract).WithMany().HasForeignKey(x => x.ContractId).OnDelete(DeleteBehavior.Restrict);
         });
 
         b.Entity<Invoice>(e =>

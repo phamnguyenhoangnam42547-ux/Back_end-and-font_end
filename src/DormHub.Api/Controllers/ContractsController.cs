@@ -20,7 +20,7 @@ public class ContractsController : ControllerBase
     [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<ContractDto>> Create(CreateContractRequest request, CancellationToken ct)
     {
-        var contract = await _contracts.CreateAsync(request, ct);
+        var contract = await _contracts.CreateAsync(request, ct, actorId: User.UserId());
         return CreatedAtAction(nameof(Get), new { id = contract.Id }, contract);
     }
 
@@ -40,18 +40,24 @@ public class ContractsController : ControllerBase
     public async Task<ActionResult<ContractDocumentDto>> Document(Guid id, CancellationToken ct) =>
         Ok(await _contracts.GetDocumentAsync(id, User.StudentId(), ct));
 
+    /// <summary>Who created, renewed or terminated the contract and when, newest first.</summary>
+    [HttpGet("contracts/{id:guid}/history")]
+    [Authorize(Roles = "Admin,Manager")]
+    public async Task<ActionResult<List<ContractHistoryDto>>> History(Guid id, CancellationToken ct) =>
+        Ok(await _contracts.GetHistoryAsync(id, ct));
+
     /// <summary>End a contract early. Rejected while the student has unpaid invoices. The reason is optional.</summary>
     [HttpPost("contracts/{id:guid}/terminate")]
     [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<ContractDto>> Terminate(Guid id,
         [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] TerminateContractRequest? request, CancellationToken ct) =>
-        Ok(await _contracts.TerminateAsync(id, request?.Reason, ct));
+        Ok(await _contracts.TerminateAsync(id, request?.Reason, ct, User.UserId()));
 
     /// <summary>Extend an active contract to a later end date. Rejected once the contract has ended.</summary>
     [HttpPost("contracts/{id:guid}/renew")]
     [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<ContractDto>> Renew(Guid id, RenewContractRequest request, CancellationToken ct) =>
-        Ok(await _contracts.RenewAsync(id, request, ct));
+        Ok(await _contracts.RenewAsync(id, request, ct, User.UserId()));
 
     /// <summary>Signed QR token for the gate. Students may only request their own contract.</summary>
     [HttpGet("contracts/{id:guid}/qr-token")]

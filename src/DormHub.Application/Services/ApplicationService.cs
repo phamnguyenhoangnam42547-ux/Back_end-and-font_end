@@ -107,7 +107,7 @@ public class ApplicationService
 
         var contract = await _contracts.CreateAsync(
             new CreateContractRequest(application.StudentId, roomId, application.StartDate, application.EndDate), ct,
-            beforeSave: () => application.Approve(reviewerId, _clock.UtcNow));
+            beforeSave: () => application.Approve(reviewerId, _clock.UtcNow), actorId: reviewerId);
 
         _logger.LogInformation("Application {ApplicationId} approved by {ReviewerId}, contract {ContractId} created",
             id, reviewerId, contract.Id);

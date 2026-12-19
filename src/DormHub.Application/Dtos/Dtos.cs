@@ -34,6 +34,10 @@ public record ApplicationDto(Guid Id, Guid StudentId, string StudentCode, string
 
 // ---- Contracts ----
 public record CreateContractRequest(Guid StudentId, Guid RoomId, DateOnly StartDate, DateOnly EndDate);
+/// <param name="PerformedBy">Username of the account, or null when the system did it.</param>
+public record ContractHistoryDto(ContractAction Action, DateOnly? OldEndDate, DateOnly EndDate, string? Note,
+    string? PerformedBy, DateTime OccurredAtUtc);
+
 public record RenewContractRequest(DateOnly NewEndDate);
 public record TerminateContractRequest(
     [StringLength(Contract.MaxTerminationReasonLength, MinimumLength = Contract.MinTerminationReasonLength)]

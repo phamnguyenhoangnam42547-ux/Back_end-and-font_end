@@ -33,6 +33,23 @@ public static class SchemaUpgrades
         CREATE UNIQUE INDEX IF NOT EXISTS "IX_contracts_ContractNumber" ON contracts ("ContractNumber");
         """;
 
+    /// <summary>Contracts made before this table existed start with an empty history.</summary>
+    private const string CreateContractHistories = """
+        CREATE TABLE IF NOT EXISTS contract_histories (
+            "Id" uuid NOT NULL,
+            "ContractId" uuid NOT NULL,
+            "Action" character varying(20) NOT NULL,
+            "OldEndDate" date,
+            "EndDate" date NOT NULL,
+            "Note" character varying(300),
+            "PerformedBy" uuid,
+            "OccurredAtUtc" timestamp with time zone NOT NULL,
+            CONSTRAINT "PK_contract_histories" PRIMARY KEY ("Id"),
+            CONSTRAINT "FK_contract_histories_contracts_ContractId" FOREIGN KEY ("ContractId") REFERENCES contracts ("Id") ON DELETE RESTRICT
+        );
+        CREATE INDEX IF NOT EXISTS "IX_contract_histories_ContractId" ON contract_histories ("ContractId");
+        """;
+
     private const string CreateDormApplications = """
         CREATE TABLE IF NOT EXISTS dorm_applications (
             "Id" uuid NOT NULL,
@@ -76,6 +93,7 @@ public static class SchemaUpgrades
         if (!db.Database.IsRelational()) return;
         await db.Database.ExecuteSqlRawAsync(AddContractTerminationReason, ct);
         await db.Database.ExecuteSqlRawAsync(AddContractDocumentColumns, ct);
+        await db.Database.ExecuteSqlRawAsync(CreateContractHistories, ct);
         await db.Database.ExecuteSqlRawAsync(CreateDormApplications, ct);
         await db.Database.ExecuteSqlRawAsync(CreateUtilityReadings, ct);
     }
