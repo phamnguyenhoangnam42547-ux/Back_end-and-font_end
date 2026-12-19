@@ -5,6 +5,8 @@ using DormHub.Domain;
 using DormHub.Domain.Common;
 using DormHub.Domain.Entities;
 using DormHub.Infrastructure.Caching;
+using DormHub.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -173,12 +175,20 @@ public class RoomManagementTests
     {
         var f = new TestFixture();
         var cache = new SpyVacantRoomCache();
-        var rooms = new RoomService(f.Db, f.Clock, cache, NullLogger<RoomService>.Instance);
-        var contracts = new ContractService(f.Db, f.Clock, f.Qr, new FakeQrRenderer(), cache);
+        var dbOptions = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        using var db = new AppDbContext(dbOptions, f.Clock, f.Qr, cache);
+        var rooms = new RoomService(db, f.Clock, cache, NullLogger<RoomService>.Instance);
+        var contracts = new ContractService(db, f.Clock, f.Qr, new FakeQrRenderer());
 
-        var room1 = await f.AddRoomAsync(capacity: 1, number: "A101");
-        var room2 = await f.AddRoomAsync(capacity: 1, number: "A102");
-        var student = await f.AddStudentAsync("SV001");
+        var building = await rooms.CreateBuildingAsync(new CreateBuildingRequest("Block A", null));
+        var room1 = await rooms.CreateRoomAsync(new CreateRoomRequest(building.Id, "A101", 1, 300_000m));
+        var room2 = await rooms.CreateRoomAsync(new CreateRoomRequest(building.Id, "A102", 1, 300_000m));
+        var student = new Student("SV001", "Student SV001", null, null);
+        db.Students.Add(student);
+        await db.SaveChangesAsync();
+
+        var invalidationsBefore = cache.InvalidateCalls;
 
         // First vacant query misses and populates cache; second hits cache
         var first = await rooms.ListAsync(onlyWithVacancy: true, null);
@@ -190,21 +200,23 @@ public class RoomManagementTests
 
         // Assigning student invalidates cache so room1 disappears immediately
         var contract = await contracts.CreateAsync(new CreateContractRequest(student.Id, room1.Id, f.Today, f.Today.AddMonths(3)));
-        Assert.Equal(1, cache.InvalidateCalls);
+        Assert.True(cache.InvalidateCalls > invalidationsBefore);
+        var afterAssignInvalidations = cache.InvalidateCalls;
         var afterAssign = await rooms.ListAsync(onlyWithVacancy: true, null);
         Assert.Single(afterAssign);
         Assert.Equal(room2.Id, afterAssign[0].Id);
 
         // Transferring student invalidates cache so room1 becomes vacant and room2 becomes full
         await rooms.TransferRoomAsync(new TransferRoomRequest(contract.Id, room2.Id));
-        Assert.Equal(2, cache.InvalidateCalls);
+        Assert.True(cache.InvalidateCalls > afterAssignInvalidations);
+        var afterTransferInvalidations = cache.InvalidateCalls;
         var afterTransfer = await rooms.ListAsync(onlyWithVacancy: true, null);
         Assert.Single(afterTransfer);
         Assert.Equal(room1.Id, afterTransfer[0].Id);
 
         // Terminating contract (checkout) invalidates cache so both rooms are vacant again
         await contracts.TerminateAsync(contract.Id);
-        Assert.Equal(3, cache.InvalidateCalls);
+        Assert.True(cache.InvalidateCalls > afterTransferInvalidations);
         var afterTerminate = await rooms.ListAsync(onlyWithVacancy: true, null);
         Assert.Equal(2, afterTerminate.Count);
     }

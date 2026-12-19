@@ -187,7 +187,7 @@ public class RoomService
             targetRoom.EnsureCanAccommodate(targetOccupied);
 
             var previousRoomId = contract.RoomId;
-            contract.TransferRoom(targetRoom.Id);
+            _db.SetContractRoom(contract, targetRoom.Id);
             await _db.SaveChangesAsync(ct);
             if (tx is not null) await tx.CommitAsync(ct);
 

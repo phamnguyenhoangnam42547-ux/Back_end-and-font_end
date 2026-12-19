@@ -10,9 +10,9 @@ Phần việc của Thành viên 4 (**Phạm Chí Thiện** – MSSV `0024417997
 | Quản lý tòa nhà (danh sách, thêm, sửa) | `Building`, `RoomService`, `RoomsController` | `BuildingsPage` (menu **Tòa nhà**) |
 | Quản lý phòng, sức chứa & kiểm tra `Room.CanAccept()` | `Room.CanAccept`, `Room.EnsureCanAccommodate`, `RoomService`, `RoomsController` | `RoomsPage` (menu **Quản lý phòng**) |
 | Xếp phòng & xem sinh viên đang ở | `ContractService.CreateAsync`, `RoomService.ListResidentsAsync` | `RoomsPage` (nút *Xếp phòng*, *Đang ở*) |
-| Chuyển phòng (transaction Serializable) | `Contract.TransferRoom`, `RoomService.TransferRoomAsync`, `POST /api/rooms/transfer` | `RoomsPage` (nút *Chuyển phòng*) |
-| Cache danh sách phòng trống bằng Redis | `IVacantRoomCache`, `VacantRoomCache` (Redis + fallback bộ nhớ trong), tự động xóa cache khi xếp/chuyển/trả phòng và thêm/sửa phòng | Tự động áp dụng cho bộ lọc *Chỉ hiện phòng còn chỗ trống* |
-| Quản lý vòng đời mã QR (đổi hạn khi gia hạn, vô hiệu khi chấm dứt) | `GateAccessCode`, `ContractService`, `GateService`, `GateController`, `SchemaUpgrades` | `MyQrPage` (menu **Mã QR của tôi** của sinh viên) |
+| Chuyển phòng (transaction Serializable) | `RoomService.TransferRoomAsync`, `POST /api/rooms/transfer` | `RoomsPage` (nút *Chuyển phòng*) |
+| Cache danh sách phòng trống bằng Redis | `IVacantRoomCache`, `VacantRoomCache` (Redis qua `IDistributedCache` + fallback bộ nhớ trong), `RoomAndGateSyncHook` tự xóa cache khi xếp/chuyển/trả phòng và thêm/sửa phòng | Tự động áp dụng cho bộ lọc *Chỉ hiện phòng còn chỗ trống* |
+| Quản lý vòng đời mã QR (đổi hạn khi gia hạn, vô hiệu khi chấm dứt) | `GateAccessCode`, `RoomAndGateSyncHook`, `GateService`, `GateController`, `SchemaUpgrades` | `MyQrPage` (menu **Mã QR của tôi** của sinh viên) |
 | Quét QR cổng & ghi log khi thất bại | `GateService.ScanAsync` + `ILogger<GateService>` | `GateScannerPanel` (trong mục **Kiểm soát cổng**, đi kèm lịch sử ra vào) |
 | Kiểm thử đơn vị & tích hợp | `RoomManagementTests`, `GateQrTests`, `RoomAndGateIntegrationTests` (`WebApplicationFactory`) | `rooms.test.tsx`, `gateAndStudents.test.tsx` (Vitest) |
 
@@ -31,7 +31,7 @@ Phần việc của Thành viên 4 (**Phạm Chí Thiện** – MSSV `0024417997
 ## Cơ sở dữ liệu & Redis
 
 - Bảng mới `gate_access_codes` được `SchemaUpgrades.ApplyAsync` tạo tự động bằng `CREATE TABLE IF NOT EXISTS` khi API khởi động (tương thích với cơ sở dữ liệu cũ, không cần xóa volume).
-- `docker-compose.yml` bổ sung dịch vụ `redis:7-alpine` kèm healthcheck (`redis-cli ping`) và cấu hình `Redis__ConnectionString=redis:6379`. Khi chạy local hoặc trong kiểm thử không cấu hình Redis, hệ thống tự fallback sang `DistributedMemoryCache`.
+- `VacantRoomCache` tự động kết nối Redis khi biến môi trường `Redis__ConnectionString` (hoặc `ConnectionStrings__Redis`) được cấu hình (phần thêm dịch vụ Redis vào `docker-compose.yml` thuộc nhóm trưởng). Khi chạy local hoặc trong kiểm thử không cấu hình Redis, hệ thống tự fallback sang `DistributedMemoryCache`.
 
 ## Chạy kiểm thử
 

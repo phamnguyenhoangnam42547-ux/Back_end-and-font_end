@@ -14,20 +14,13 @@ public class ContractService
     private readonly IClock _clock;
     private readonly IQrTokenService _qr;
     private readonly IQrImageRenderer _renderer;
-    private readonly IVacantRoomCache? _vacantRoomCache;
 
-    public ContractService(
-        IAppDbContext db,
-        IClock clock,
-        IQrTokenService qr,
-        IQrImageRenderer renderer,
-        IVacantRoomCache? vacantRoomCache = null)
+    public ContractService(IAppDbContext db, IClock clock, IQrTokenService qr, IQrImageRenderer renderer)
     {
         _db = db;
         _clock = clock;
         _qr = qr;
         _renderer = renderer;
-        _vacantRoomCache = vacantRoomCache;
     }
 
     /// <summary>
@@ -60,15 +53,9 @@ public class ContractService
 
             var contract = Contract.Create(student.Id, room.Id, request.StartDate, request.EndDate, today);
             _db.Contracts.Add(contract);
-
-            var expires = contract.QrExpiresAtUtc();
-            var accessCode = new GateAccessCode(contract.Id, _qr.Issue(contract.Id, expires), expires, _clock.UtcNow);
-            _db.GateAccessCodes.Add(accessCode);
-
             await _db.SaveChangesAsync(ct);
             if (tx is not null) await tx.CommitAsync(ct);
 
-            await InvalidateVacantCacheAsync(ct);
             return await GetAsync(contract.Id, ct);
         }
         finally
@@ -94,12 +81,7 @@ public class ContractService
     {
         var contract = await FindAsync(id, ct);
         contract.Terminate(_clock.Today);
-
-        var accessCode = await _db.GateAccessCodes.FirstOrDefaultAsync(g => g.ContractId == id, ct);
-        accessCode?.Revoke(_clock.UtcNow);
-
         await _db.SaveChangesAsync(ct);
-        await InvalidateVacantCacheAsync(ct);
         return await GetAsync(id, ct);
     }
 
@@ -107,19 +89,6 @@ public class ContractService
     {
         var contract = await FindAsync(id, ct);
         contract.Renew(request.NewEndDate);
-
-        var newExpires = contract.QrExpiresAtUtc();
-        var newToken = _qr.Issue(contract.Id, newExpires);
-        var accessCode = await _db.GateAccessCodes.FirstOrDefaultAsync(g => g.ContractId == id, ct);
-        if (accessCode is null)
-        {
-            _db.GateAccessCodes.Add(new GateAccessCode(contract.Id, newToken, newExpires, _clock.UtcNow));
-        }
-        else if (!accessCode.IsRevoked)
-        {
-            accessCode.UpdateExpiry(newToken, newExpires, _clock.UtcNow);
-        }
-
         await _db.SaveChangesAsync(ct);
         return await GetAsync(id, ct);
     }
@@ -132,19 +101,7 @@ public class ContractService
             .Where(c => c.Status == ContractStatus.Active && c.EndDate < today)
             .ToListAsync(ct);
         foreach (var c in overdue) c.MarkExpired();
-
-        if (overdue.Count > 0)
-        {
-            var overdueIds = overdue.Select(c => c.Id).ToList();
-            var codes = await _db.GateAccessCodes
-                .Where(g => overdueIds.Contains(g.ContractId) && !g.IsRevoked)
-                .ToListAsync(ct);
-            foreach (var code in codes) code.Revoke(_clock.UtcNow);
-        }
-
         await _db.SaveChangesAsync(ct);
-        if (overdue.Count > 0)
-            await InvalidateVacantCacheAsync(ct);
         return overdue.Count;
     }
 
@@ -158,24 +115,7 @@ public class ContractService
             throw new BusinessRuleException("Contract is not in effect; no QR code can be issued.");
 
         var expires = contract.QrExpiresAtUtc();
-        var accessCode = await _db.GateAccessCodes.FirstOrDefaultAsync(g => g.ContractId == contract.Id, ct);
-        if (accessCode is null)
-        {
-            accessCode = new GateAccessCode(contract.Id, _qr.Issue(contract.Id, expires), expires, _clock.UtcNow);
-            _db.GateAccessCodes.Add(accessCode);
-            await _db.SaveChangesAsync(ct);
-        }
-        else if (accessCode.IsRevoked)
-        {
-            throw new BusinessRuleException("QR code for this contract has been revoked.");
-        }
-        else if (accessCode.ExpiresAtUtc != expires)
-        {
-            accessCode.UpdateExpiry(_qr.Issue(contract.Id, expires), expires, _clock.UtcNow);
-            await _db.SaveChangesAsync(ct);
-        }
-
-        return new QrTokenDto(accessCode.Token, accessCode.ExpiresAtUtc);
+        return new QrTokenDto(_qr.Issue(contract.Id, expires), expires);
     }
 
     public async Task<byte[]> GetQrPngAsync(Guid contractId, Guid? requesterStudentId, CancellationToken ct = default)
@@ -183,9 +123,6 @@ public class ContractService
         var token = await GetQrTokenAsync(contractId, requesterStudentId, ct);
         return _renderer.RenderPng(token.Token);
     }
-
-    private Task InvalidateVacantCacheAsync(CancellationToken ct) =>
-        _vacantRoomCache is null ? Task.CompletedTask : _vacantRoomCache.InvalidateAsync(ct);
 
     private async Task<Contract> FindAsync(Guid id, CancellationToken ct) =>
         await _db.Contracts.FirstOrDefaultAsync(c => c.Id == id, ct)

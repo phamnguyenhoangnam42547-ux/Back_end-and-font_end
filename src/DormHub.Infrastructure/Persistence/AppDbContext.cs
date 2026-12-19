@@ -7,7 +7,20 @@ namespace DormHub.Infrastructure.Persistence;
 
 public class AppDbContext : DbContext, IAppDbContext
 {
-    public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
+    private readonly IClock? _clock;
+    private readonly IQrTokenService? _qr;
+    private readonly IVacantRoomCache? _vacantRoomCache;
+
+    public AppDbContext(
+        DbContextOptions<AppDbContext> options,
+        IClock? clock = null,
+        IQrTokenService? qr = null,
+        IVacantRoomCache? vacantRoomCache = null) : base(options)
+    {
+        _clock = clock;
+        _qr = qr;
+        _vacantRoomCache = vacantRoomCache;
+    }
 
     public DbSet<Building> Buildings => Set<Building>();
     public DbSet<Room> Rooms => Set<Room>();
@@ -18,6 +31,19 @@ public class AppDbContext : DbContext, IAppDbContext
     public DbSet<AppUser> Users => Set<AppUser>();
     public DbSet<GateAccessCode> GateAccessCodes => Set<GateAccessCode>();
     public DbSet<GateAccessLog> GateLogs => Set<GateAccessLog>();
+
+    public void SetContractRoom(Contract contract, Guid targetRoomId) =>
+        Entry(contract).Property(c => c.RoomId).CurrentValue = targetRoomId;
+
+    public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        var shouldInvalidateVacantCache = await RoomAndGateSyncHook.BeforeSaveAsync(
+            this, _clock, _qr, cancellationToken);
+        var saved = await base.SaveChangesAsync(cancellationToken);
+        if (shouldInvalidateVacantCache && _vacantRoomCache is not null)
+            await _vacantRoomCache.InvalidateAsync(cancellationToken);
+        return saved;
+    }
 
     protected override void OnModelCreating(ModelBuilder b)
     {
