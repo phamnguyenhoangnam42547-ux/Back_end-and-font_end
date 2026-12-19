@@ -6,12 +6,6 @@ import { durationLabel, longDate } from "./format";
 import "../billing/billing.css";
 import "./contracts.css";
 
-/**
- * Logo in trên hợp đồng. Khi nhóm chốt logo: chép file vào frontend/public
- * rồi ghi đường dẫn vào đây, ví dụ "/logo.svg". Để trống thì chỉ hiện chữ DormHub.
- */
-const LOGO_URL = "";
-
 interface Props {
   contractId: string;
   onClose: () => void;
@@ -70,7 +64,6 @@ function Paper({ contract }: { contract: ContractDocument }) {
     <article className="ct-paper">
       <header className="ct-head">
         <div className="ct-brand">
-          {LOGO_URL && <img src={LOGO_URL} alt="Logo DormHub" />}
           <strong>DormHub</strong>
           <span>Ban quản lý ký túc xá</span>
         </div>

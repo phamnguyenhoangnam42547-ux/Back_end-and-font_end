@@ -250,10 +250,12 @@ export const createContract = async (
 };
 
 export const terminateContract = async (
-  id: string
+  id: string,
+  reason: string
 ): Promise<Contract> => {
   const response = await api.post<Contract>(
-    `/contracts/${id}/terminate`
+    `/contracts/${id}/terminate`,
+    { reason }
   );
   return response.data;
 };

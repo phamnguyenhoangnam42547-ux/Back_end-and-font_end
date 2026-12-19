@@ -1,0 +1,160 @@
+import { useState } from "react";
+import {
+  getErrorMessage,
+  renewContract,
+  terminateContract,
+  type Contract,
+} from "../../services/api";
+import { formatDate, vietnamToday } from "../billing/format";
+import { addYears, MIN_TERMINATION_REASON } from "./format";
+import "../billing/billing.css";
+import "./contracts.css";
+
+interface Props {
+  contract: Contract;
+  onChanged: (contract: Contract) => void;
+}
+
+/** Gia hạn thêm 1 hoặc 2 năm, hoặc chấm dứt hợp đồng đang hiệu lực. */
+export default function ContractActions({ contract, onChanged }: Props) {
+  const [mode, setMode] = useState<"renew" | "terminate" | null>(null);
+  const [years, setYears] = useState(1);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+
+  const newEndDate = addYears(contract.endDate, years);
+  const active = contract.status === "Active";
+  // API cũng chặn: hợp đồng đã qua ngày kết thúc thì sinh viên phải nộp đơn mới.
+  const canRenew = active && contract.endDate >= vietnamToday();
+
+  const open = (next: "renew" | "terminate" | null) => {
+    setMode(next);
+    setError("");
+    setMessage("");
+  };
+
+  const run = async (action: () => Promise<Contract>, success: string) => {
+    setBusy(true);
+    setError("");
+    try {
+      const updated = await action();
+      setMode(null);
+      setMessage(success);
+      onChanged(updated);
+    } catch (err) {
+      setError(getErrorMessage(err, "Thao tác không thành công. Vui lòng thử lại."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="ct-actions">
+      {active && mode === null && (
+        <div className="bl-actions">
+          {canRenew && (
+            <button type="button" className="bl-btn bl-btn-ghost" onClick={() => open("renew")}>
+              Gia hạn
+            </button>
+          )}
+          <button type="button" className="bl-btn bl-btn-ghost" onClick={() => open("terminate")}>
+            Chấm dứt
+          </button>
+        </div>
+      )}
+
+      {mode === "renew" && (
+        <div className="bl-form">
+          <div className="bl-field bl-field-wide">
+            <label htmlFor="renew-years">Gia hạn thêm</label>
+            <select
+              id="renew-years"
+              value={years}
+              onChange={(event) => setYears(Number(event.target.value))}
+            >
+              <option value={1}>1 năm</option>
+              <option value={2}>2 năm</option>
+            </select>
+            <small>Ngày kết thúc mới: {formatDate(newEndDate)}</small>
+          </div>
+          <div className="bl-actions">
+            <button
+              type="button"
+              className="bl-btn bl-btn-ghost"
+              disabled={busy}
+              onClick={() => open(null)}
+            >
+              Quay lại
+            </button>
+            <button
+              type="button"
+              className="bl-btn bl-btn-primary"
+              disabled={busy}
+              onClick={() =>
+                void run(
+                  () => renewContract(contract.id, { newEndDate }),
+                  `Đã gia hạn hợp đồng đến ${formatDate(newEndDate)}.`
+                )
+              }
+            >
+              Xác nhận gia hạn
+            </button>
+          </div>
+        </div>
+      )}
+
+      {mode === "terminate" && (
+        <div className="bl-form">
+          <div className="bl-field bl-field-wide">
+            <label htmlFor="terminate-reason">Lý do chấm dứt</label>
+            <input
+              id="terminate-reason"
+              maxLength={300}
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+            />
+            <small>
+              Ít nhất {MIN_TERMINATION_REASON} ký tự. Chấm dứt rồi thì không mở lại được.
+            </small>
+          </div>
+          <div className="bl-actions">
+            <button
+              type="button"
+              className="bl-btn bl-btn-ghost"
+              disabled={busy}
+              onClick={() => open(null)}
+            >
+              Quay lại
+            </button>
+            <button
+              type="button"
+              className="bl-btn bl-btn-primary"
+              disabled={busy || reason.trim().length < MIN_TERMINATION_REASON}
+              onClick={() =>
+                void run(
+                  () => terminateContract(contract.id, reason.trim()),
+                  "Đã chấm dứt hợp đồng."
+                )
+              }
+            >
+              Xác nhận chấm dứt
+            </button>
+          </div>
+        </div>
+      )}
+
+      {error && (
+        <div className="data-error" role="alert">
+          {error}
+        </div>
+      )}
+      {message && (
+        <div className="bl-success" role="status">
+          {message}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -4,6 +4,18 @@ export const durationLabel = (months: number | null, days: number) => {
   return months % 12 === 0 ? `${months / 12} năm (${months} tháng)` : `${months} tháng`;
 };
 
+/** Giống quy tắc ở API (Contract.MinTerminationReasonLength). */
+export const MIN_TERMINATION_REASON = 5;
+
+/** Cộng số năm vào ngày yyyy-MM-dd; 29/02 thành 28/02 nếu năm mới không nhuận. */
+export const addYears = (iso: string, years: number) => {
+  const [year, month, day] = iso.slice(0, 10).split("-").map(Number);
+  const lastDay = new Date(Date.UTC(year + years, month, 0)).getUTCDate();
+  return new Date(Date.UTC(year + years, month - 1, Math.min(day, lastDay)))
+    .toISOString()
+    .slice(0, 10);
+};
+
 /** yyyy-MM-dd -> "ngày 04 tháng 01 năm 2027" */
 export const longDate = (iso: string) => {
   const [year, month, day] = iso.slice(0, 10).split("-");

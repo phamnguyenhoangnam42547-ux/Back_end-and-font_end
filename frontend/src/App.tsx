@@ -29,6 +29,7 @@ import GateLogsPage from "./features/billing/GateLogsPage";
 
 import ApplicationsPage from "./features/applications/ApplicationsPage";
 import MyApplicationsPage from "./features/applications/MyApplicationsPage";
+import ContractActions from "./features/contracts/ContractActions";
 import ContractDocumentView from "./features/contracts/ContractDocumentView";
 import MyContractsPage from "./features/contracts/MyContractsPage";
 
@@ -603,7 +604,17 @@ function App() {
         <div><strong>Ngày kết thúc</strong><p>{selectedContract.endDate}</p></div>
         <div><strong>Trạng thái</strong><p>{displayStatus(selectedContract.status)}</p></div>
         <div><strong>Ngày chấm dứt</strong><p>{selectedContract.terminatedOn || "Chưa chấm dứt"}</p></div>
+        {selectedContract.terminationReason && (
+          <div><strong>Lý do chấm dứt</strong><p>{selectedContract.terminationReason}</p></div>
+        )}
       </div>
+      <ContractActions
+        contract={selectedContract}
+        onChanged={(contract) => {
+          setSelectedContract(contract);
+          void loadData();
+        }}
+      />
       <button
         type="button"
         className="ct-open"

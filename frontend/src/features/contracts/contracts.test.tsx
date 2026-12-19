@@ -4,15 +4,24 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   getContractDocument,
   getMyContracts,
+  renewContract,
+  terminateContract,
   type Contract,
   type ContractDocument,
 } from "../../services/api";
+import ContractActions from "./ContractActions";
 import MyContractsPage from "./MyContractsPage";
-import { durationLabel, longDate } from "./format";
+import { addYears, durationLabel, longDate } from "./format";
 
 vi.mock("../../services/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../services/api")>();
-  return { ...actual, getMyContracts: vi.fn(), getContractDocument: vi.fn() };
+  return {
+    ...actual,
+    getMyContracts: vi.fn(),
+    getContractDocument: vi.fn(),
+    renewContract: vi.fn(),
+    terminateContract: vi.fn(),
+  };
 });
 
 const contract: Contract = {
@@ -105,5 +114,68 @@ describe("Printable contract", () => {
     expect(durationLabel(12, 365)).toBe("1 năm (12 tháng)");
     expect(durationLabel(24, 730)).toBe("2 năm (24 tháng)");
     expect(longDate("2027-01-04")).toBe("ngày 04 tháng 01 năm 2027");
+  });
+});
+
+describe("Renew and terminate", () => {
+  const active = { ...contract, startDate: "2098-06-04", endDate: "2099-06-04" };
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it("renews for two more years from the current end date", async () => {
+    const renewed = { ...active, endDate: "2101-06-04" };
+    vi.mocked(renewContract).mockResolvedValue(renewed);
+    const onChanged = vi.fn();
+    const user = userEvent.setup();
+    render(<ContractActions contract={active} onChanged={onChanged} />);
+
+    await user.click(screen.getByRole("button", { name: "Gia hạn" }));
+    await user.selectOptions(screen.getByLabelText("Gia hạn thêm"), "2");
+    expect(screen.getByText("Ngày kết thúc mới: 04/06/2101")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Xác nhận gia hạn" }));
+
+    expect(renewContract).toHaveBeenCalledWith("c-1", { newEndDate: "2101-06-04" });
+    expect(await screen.findByRole("status")).toHaveTextContent("Đã gia hạn hợp đồng đến 04/06/2101");
+    expect(onChanged).toHaveBeenCalledWith(renewed);
+  });
+
+  it("requires a reason to terminate and shows why the API refused", async () => {
+    vi.mocked(terminateContract).mockRejectedValue(
+      Object.assign(new Error("409"), {
+        isAxiosError: true,
+        response: { data: { detail: "The student still has 1 unpaid invoice(s)" } },
+      })
+    );
+    const onChanged = vi.fn();
+    const user = userEvent.setup();
+    render(<ContractActions contract={active} onChanged={onChanged} />);
+
+    await user.click(screen.getByRole("button", { name: "Chấm dứt" }));
+    const confirm = screen.getByRole("button", { name: "Xác nhận chấm dứt" });
+    expect(confirm).toBeDisabled();
+    await user.type(screen.getByLabelText("Lý do chấm dứt"), "Chuyển ra ngoài");
+    await user.click(confirm);
+
+    expect(terminateContract).toHaveBeenCalledWith("c-1", "Chuyển ra ngoài");
+    expect(await screen.findByRole("alert")).toHaveTextContent("1 unpaid invoice");
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it("hides actions that the contract no longer allows", () => {
+    const { rerender } = render(
+      <ContractActions contract={{ ...active, endDate: "2020-01-01" }} onChanged={vi.fn()} />
+    );
+    expect(screen.queryByRole("button", { name: "Gia hạn" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Chấm dứt" })).toBeInTheDocument();
+
+    rerender(<ContractActions contract={{ ...active, status: "Terminated" }} onChanged={vi.fn()} />);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("adds years, including from 29 February", () => {
+    expect(addYears("2026-12-19", 1)).toBe("2027-12-19");
+    expect(addYears("2028-02-29", 1)).toBe("2029-02-28");
   });
 });

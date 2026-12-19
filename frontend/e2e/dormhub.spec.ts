@@ -84,3 +84,24 @@ test("đơn đăng ký: sinh viên nộp, quản lý duyệt, sinh viên thấy 
   await expect(page.getByText(/HD-\d{4}-\d{4}/).first()).toBeVisible();
   await expect(page.getByText(new RegExp(dorm.roomNumber)).first()).toBeVisible();
 });
+
+test("hợp đồng: quản lý gia hạn 1 năm rồi chấm dứt có lý do", async ({ page, request }) => {
+  const dorm = await createDormFixture(request);
+
+  await loginViaUi(page, "manager", "Manager@123");
+  await page.getByRole("button", { name: "Hợp đồng", exact: true }).click();
+  const row = page.getByRole("row").filter({ hasText: dorm.studentCode });
+  await row.getByRole("button", { name: "Xem chi tiết" }).click();
+
+  const detail = page.locator(".contract-modal");
+  await detail.getByRole("button", { name: "Gia hạn" }).click();
+  await detail.getByRole("button", { name: "Xác nhận gia hạn" }).click();
+  await expect(detail.getByText(/Đã gia hạn hợp đồng đến/)).toBeVisible();
+
+  await detail.getByRole("button", { name: "Chấm dứt", exact: true }).click();
+  await detail.getByLabel("Lý do chấm dứt").fill("Sinh viên chuyển ra ngoài");
+  await detail.getByRole("button", { name: "Xác nhận chấm dứt" }).click();
+  await expect(detail.getByText("Đã chấm dứt hợp đồng.")).toBeVisible();
+  await expect(detail.getByText("Sinh viên chuyển ra ngoài")).toBeVisible();
+  await expect(detail.getByRole("button", { name: "Gia hạn" })).toHaveCount(0);
+});
