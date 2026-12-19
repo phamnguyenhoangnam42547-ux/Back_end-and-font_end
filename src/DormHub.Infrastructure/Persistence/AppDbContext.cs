@@ -7,7 +7,20 @@ namespace DormHub.Infrastructure.Persistence;
 
 public class AppDbContext : DbContext, IAppDbContext
 {
-    public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
+    private readonly IClock? _clock;
+    private readonly IQrTokenService? _qr;
+    private readonly IVacantRoomCache? _vacantRoomCache;
+
+    public AppDbContext(
+        DbContextOptions<AppDbContext> options,
+        IClock? clock = null,
+        IQrTokenService? qr = null,
+        IVacantRoomCache? vacantRoomCache = null) : base(options)
+    {
+        _clock = clock;
+        _qr = qr;
+        _vacantRoomCache = vacantRoomCache;
+    }
 
     public DbSet<Building> Buildings => Set<Building>();
     public DbSet<Room> Rooms => Set<Room>();
@@ -16,7 +29,21 @@ public class AppDbContext : DbContext, IAppDbContext
     public DbSet<Invoice> Invoices => Set<Invoice>();
     public DbSet<UtilityReading> UtilityReadings => Set<UtilityReading>();
     public DbSet<AppUser> Users => Set<AppUser>();
+    public DbSet<GateAccessCode> GateAccessCodes => Set<GateAccessCode>();
     public DbSet<GateAccessLog> GateLogs => Set<GateAccessLog>();
+
+    public void SetContractRoom(Contract contract, Guid targetRoomId) =>
+        Entry(contract).Property(c => c.RoomId).CurrentValue = targetRoomId;
+
+    public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        var shouldInvalidateVacantCache = await RoomAndGateSyncHook.BeforeSaveAsync(
+            this, _clock, _qr, cancellationToken);
+        var saved = await base.SaveChangesAsync(cancellationToken);
+        if (shouldInvalidateVacantCache && _vacantRoomCache is not null)
+            await _vacantRoomCache.InvalidateAsync(cancellationToken);
+        return saved;
+    }
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -103,6 +130,15 @@ public class AppDbContext : DbContext, IAppDbContext
             e.Property(x => x.PasswordHash).HasMaxLength(100).IsRequired();
             e.Property(x => x.Role).HasConversion<string>().HasMaxLength(20);
             e.HasIndex(x => x.Username).IsUnique();
+        });
+
+        b.Entity<GateAccessCode>(e =>
+        {
+            e.ToTable("gate_access_codes");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Token).HasMaxLength(500).IsRequired();
+            e.HasOne(x => x.Contract).WithMany().HasForeignKey(x => x.ContractId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => x.ContractId).IsUnique();
         });
 
         b.Entity<GateAccessLog>(e =>

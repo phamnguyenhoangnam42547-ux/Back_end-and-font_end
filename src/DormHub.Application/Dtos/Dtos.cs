@@ -8,14 +8,18 @@ public record LoginResponse(string AccessToken, DateTime ExpiresAtUtc, string Ro
 
 // ---- Students ----
 public record CreateStudentRequest(string StudentCode, string FullName, string? Email, string? Phone, string Password);
+public record UpdateStudentRequest(string FullName, string? Email, string? Phone);
 public record StudentDto(Guid Id, string StudentCode, string FullName, string? Email, string? Phone);
 
 // ---- Buildings and rooms ----
 public record CreateBuildingRequest(string Name, string? Address);
+public record UpdateBuildingRequest(string Name, string? Address);
 public record BuildingDto(Guid Id, string Name, string? Address);
 public record CreateRoomRequest(Guid BuildingId, string Number, int Capacity, decimal MonthlyPrice);
-public record UpdateRoomRequest(int? Capacity, RoomStatus? Status);
+public record UpdateRoomRequest(int? Capacity, RoomStatus? Status, decimal? MonthlyPrice = null);
 public record RoomDto(Guid Id, string Building, string Number, int Capacity, int Occupied, decimal MonthlyPrice, RoomStatus Status);
+public record TransferRoomRequest(Guid ContractId, Guid TargetRoomId);
+public record RoomResidentDto(Guid ContractId, Guid StudentId, string StudentCode, string FullName, DateOnly StartDate, DateOnly EndDate);
 
 // ---- Contracts ----
 public record CreateContractRequest(Guid StudentId, Guid RoomId, DateOnly StartDate, DateOnly EndDate);
@@ -53,6 +57,8 @@ public record GateScanRequest(string Token);
 public record GateScanResult(bool Granted, string Reason, string? StudentCode, string? StudentName, string? Room);
 public record GateLogDto(Guid Id, Guid? ContractId, DateTime ScannedAtUtc, bool Granted, string Reason,
     string? StudentCode, string? StudentName, string? Room);
+public record GateAccessCodeDto(Guid ContractId, string StudentCode, string StudentName, string Building,
+    string RoomNumber, DateOnly StartDate, DateOnly EndDate, string Token, DateTime ExpiresAtUtc, bool IsRevoked);
 
 // ---- Dashboard ----
 public record MonthlyRevenueDto(int Month, decimal Billed, decimal Collected);
