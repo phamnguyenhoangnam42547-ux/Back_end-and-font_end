@@ -27,6 +27,9 @@ import ReadingsPage from "./features/billing/ReadingsPage";
 import DashboardPage from "./features/billing/DashboardPage";
 import GateLogsPage from "./features/billing/GateLogsPage";
 
+import ContractDocumentView from "./features/contracts/ContractDocumentView";
+import MyContractsPage from "./features/contracts/MyContractsPage";
+
 import "./App.css";
 
 type Page =
@@ -34,6 +37,7 @@ type Page =
   | "rooms"
   | "students"
   | "contracts"
+  | "my-contracts"
   | "invoices"
   | "readings"
   | "dashboard"
@@ -45,6 +49,7 @@ const menuItems = [
   { id: "rooms", label: "Quản lý phòng", icon: Building2 },
   { id: "students", label: "Sinh viên", icon: Users },
   { id: "contracts", label: "Hợp đồng", icon: FileText },
+  { id: "my-contracts", label: "Hợp đồng của tôi", icon: FileText },
   { id: "invoices", label: "Hóa đơn", icon: Receipt },
   { id: "readings", label: "Điện nước", icon: Zap },
   { id: "dashboard", label: "Thống kê", icon: ChartColumn },
@@ -87,6 +92,7 @@ function App() {
   const [contracts, setContracts] = useState<Contract[]>([]);
   const [selectedContract, setSelectedContract] = useState<Contract | null>(null);
   const [contractDetailLoading, setContractDetailLoading] = useState(false);
+  const [documentId, setDocumentId] = useState<string | null>(null);
   const [contractActionError, setContractActionError] = useState("");
   const [invoices, setInvoices] = useState<Invoice[]>([]);
 
@@ -291,9 +297,10 @@ function App() {
   const pageTitle =
     menuItems.find((item) => item.id === page)?.label ?? "Tổng quan";
 
-  // Sinh viên chỉ thấy "Hóa đơn của tôi"; nhân viên thấy các trang quản lý.
+  // Sinh viên chỉ thấy hóa đơn và hợp đồng của mình; nhân viên thấy các trang quản lý.
+  const studentPages = new Set<string>(["my-invoices", "my-contracts"]);
   const visibleMenu = menuItems.filter((item) =>
-    isStudent ? item.id === "my-invoices" : item.id !== "my-invoices"
+    isStudent ? studentPages.has(item.id) : !studentPages.has(item.id)
   );
 
   return (
@@ -571,7 +578,7 @@ function App() {
       <div className="card-heading">
         <div>
           <h3>Chi tiết hợp đồng</h3>
-          <p>Thông tin hợp đồng</p>
+          <p>Số {selectedContract.contractNumber ?? "—"}</p>
         </div>
         <button
           type="button"
@@ -591,6 +598,16 @@ function App() {
         <div><strong>Trạng thái</strong><p>{displayStatus(selectedContract.status)}</p></div>
         <div><strong>Ngày chấm dứt</strong><p>{selectedContract.terminatedOn || "Chưa chấm dứt"}</p></div>
       </div>
+      <button
+        type="button"
+        className="ct-open"
+        onClick={() => {
+          setDocumentId(selectedContract.id);
+          setSelectedContract(null);
+        }}
+      >
+        Xem và in hợp đồng
+      </button>
     </div>
   </div>
 )}
@@ -600,6 +617,12 @@ function App() {
           {page === "invoices" && <InvoicesPage />}
 
           {page === "readings" && <ReadingsPage />}
+
+          {page === "my-contracts" && <MyContractsPage />}
+
+          {documentId && (
+            <ContractDocumentView contractId={documentId} onClose={() => setDocumentId(null)} />
+          )}
 
           {page === "dashboard" && <DashboardPage />}
 

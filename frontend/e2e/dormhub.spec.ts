@@ -46,13 +46,13 @@ test("hóa đơn: nhân viên thu tiền, sinh viên thấy hóa đơn của mì
   await dialog.getByRole("button", { name: "Xác nhận thanh toán" }).click();
   await expect(dialog.getByText("Đã thanh toán")).toBeVisible();
 
-  // Sinh viên đăng nhập và chỉ thấy "Hóa đơn của tôi"
+  // Sinh viên đăng nhập, thấy "Hóa đơn của tôi" và không thấy trang quản lý
   await page.getByRole("button", { name: "Đóng", exact: true }).click();
   await page.getByRole("button", { name: "Đăng xuất" }).click();
   await loginViaUi(page, dorm.studentCode, STUDENT_PASSWORD);
 
   await expect(page.getByRole("heading", { name: "Hóa đơn của tôi", level: 1 })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Hợp đồng" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Hợp đồng", exact: true })).toHaveCount(0);
   const myRow = page.getByRole("row").filter({ hasText: "Đã thanh toán" });
   await expect(myRow).toHaveCount(1);
   await expect(myRow.getByText(/625\.000/)).toBeVisible();

@@ -173,6 +173,7 @@ export const createStudent = async (
 
 export interface Contract {
   id: string;
+  contractNumber?: string | null;
   studentId: string;
   studentCode: string;
   studentName: string;
@@ -183,6 +184,31 @@ export interface Contract {
   endDate: string;
   status: string;
   terminatedOn: string | null;
+  terminationReason?: string | null;
+}
+
+/** Nội dung tờ hợp đồng để xem và in. */
+export interface ContractDocument {
+  id: string;
+  contractNumber: string;
+  signedOn: string;
+  studentCode: string;
+  studentName: string;
+  studentEmail: string | null;
+  studentPhone: string | null;
+  building: string;
+  buildingAddress: string | null;
+  roomNumber: string;
+  roomCapacity: number;
+  monthlyPrice: number;
+  startDate: string;
+  endDate: string;
+  /** null khi thời hạn không tròn tháng. */
+  durationMonths: number | null;
+  durationDays: number;
+  status: string;
+  terminatedOn: string | null;
+  terminationReason: string | null;
 }
 
 export interface CreateContractRequest {
@@ -202,6 +228,17 @@ export const getContracts = async (): Promise<Contract[]> => {
 };
 export const getContract = async (id: string): Promise<Contract> => {
   const response = await api.get<Contract>(`/contracts/${id}`);
+  return response.data;
+};
+
+export const getContractDocument = async (id: string): Promise<ContractDocument> => {
+  const response = await api.get<ContractDocument>(`/contracts/${id}/document`);
+  return response.data;
+};
+
+/** Hợp đồng của sinh viên đang đăng nhập. */
+export const getMyContracts = async (): Promise<Contract[]> => {
+  const response = await api.get<Contract[]>("/me/contracts");
   return response.data;
 };
 
