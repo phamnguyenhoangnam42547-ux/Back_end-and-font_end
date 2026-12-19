@@ -61,3 +61,8 @@
 .contract-modal .bl-btn-ghost { color: #2563eb; background: #eff6ff; }
 .contract-modal button:disabled { cursor: not-allowed; opacity: 0.55; }
 .ct-actions { margin-top: 20px; }
+.ct-history { margin-top: 24px; }
+.ct-history h4 { margin: 0 0 8px; }
+.ct-history ul { margin: 0; padding: 0; list-style: none; }
+.ct-history li { padding: 10px 0; border-top: 1px solid #e2e8f0; overflow-wrap: anywhere; }
+.ct-history small { display: block; margin-top: 2px; color: #64748b; }

@@ -1,5 +1,6 @@
 
 import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   LayoutDashboard, Building2, Users, FileText, Receipt,
   DoorOpen, LogOut, Menu, X, RefreshCw, Search,
@@ -30,6 +31,7 @@ import GateLogsPage from "./features/billing/GateLogsPage";
 import ApplicationsPage from "./features/applications/ApplicationsPage";
 import MyApplicationsPage from "./features/applications/MyApplicationsPage";
 import ContractActions from "./features/contracts/ContractActions";
+import ContractHistory from "./features/contracts/ContractHistory";
 import ContractDocumentView from "./features/contracts/ContractDocumentView";
 import MyContractsPage from "./features/contracts/MyContractsPage";
 
@@ -579,7 +581,7 @@ function App() {
   <p className="data-error">{contractActionError}</p>
 )}
 
-{selectedContract && (
+{selectedContract && createPortal(
   <div className="modal-overlay">
     <div className="contract-modal">
       <div className="card-heading">
@@ -625,8 +627,10 @@ function App() {
       >
         Xem và in hợp đồng
       </button>
+      <ContractHistory contract={selectedContract} />
     </div>
-  </div>
+  </div>,
+  document.body
 )}
             </section>
           )}

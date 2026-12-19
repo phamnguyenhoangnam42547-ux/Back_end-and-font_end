@@ -236,6 +236,21 @@ export const getContractDocument = async (id: string): Promise<ContractDocument>
   return response.data;
 };
 
+export interface ContractHistoryItem {
+  action: "Created" | "Renewed" | "Terminated" | "Expired";
+  oldEndDate: string | null;
+  endDate: string;
+  note: string | null;
+  /** Tên đăng nhập của người thực hiện; null nếu do hệ thống. */
+  performedBy: string | null;
+  occurredAtUtc: string;
+}
+
+export const getContractHistory = async (id: string): Promise<ContractHistoryItem[]> => {
+  const response = await api.get<ContractHistoryItem[]>(`/contracts/${id}/history`);
+  return response.data;
+};
+
 /** Hợp đồng của sinh viên đang đăng nhập. */
 export const getMyContracts = async (): Promise<Contract[]> => {
   const response = await api.get<Contract[]>("/me/contracts");

@@ -102,6 +102,12 @@ test("hợp đồng: quản lý gia hạn 1 năm rồi chấm dứt có lý do",
   await detail.getByLabel("Lý do chấm dứt").fill("Sinh viên chuyển ra ngoài");
   await detail.getByRole("button", { name: "Xác nhận chấm dứt" }).click();
   await expect(detail.getByText("Đã chấm dứt hợp đồng.")).toBeVisible();
-  await expect(detail.getByText("Sinh viên chuyển ra ngoài")).toBeVisible();
+  await expect(detail.getByText("Sinh viên chuyển ra ngoài", { exact: true })).toBeVisible();
+
+  const history = detail.locator(".ct-history li");
+  await expect(history).toHaveCount(3);
+  await expect(history.first()).toContainText("Chấm dứt. Lý do: Sinh viên chuyển ra ngoài");
+  await expect(history.nth(1)).toContainText("manager");
+  await expect(history.last()).toContainText("Tạo hợp đồng");
   await expect(detail.getByRole("button", { name: "Gia hạn" })).toHaveCount(0);
 });

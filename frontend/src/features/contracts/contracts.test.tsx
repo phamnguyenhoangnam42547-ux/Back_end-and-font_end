@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   getContractDocument,
+  getContractHistory,
   getMyContracts,
   renewContract,
   terminateContract,
@@ -10,6 +11,7 @@ import {
   type ContractDocument,
 } from "../../services/api";
 import ContractActions from "./ContractActions";
+import ContractHistory from "./ContractHistory";
 import MyContractsPage from "./MyContractsPage";
 import { addYears, durationLabel, longDate } from "./format";
 
@@ -19,6 +21,7 @@ vi.mock("../../services/api", async (importOriginal) => {
     ...actual,
     getMyContracts: vi.fn(),
     getContractDocument: vi.fn(),
+    getContractHistory: vi.fn(),
     renewContract: vi.fn(),
     terminateContract: vi.fn(),
   };
@@ -114,6 +117,38 @@ describe("Printable contract", () => {
     expect(durationLabel(12, 365)).toBe("1 năm (12 tháng)");
     expect(durationLabel(24, 730)).toBe("2 năm (24 tháng)");
     expect(longDate("2027-01-04")).toBe("ngày 04 tháng 01 năm 2027");
+  });
+});
+
+describe("Contract history", () => {
+  it("shows what happened, who did it, and reloads after a renewal", async () => {
+    const created = {
+      action: "Created" as const,
+      oldEndDate: null,
+      endDate: "2027-06-04",
+      note: null,
+      performedBy: null,
+      occurredAtUtc: "2026-12-19T03:00:00Z",
+    };
+    vi.mocked(getContractHistory).mockResolvedValue([created]);
+    const { rerender } = render(<ContractHistory contract={contract} />);
+    expect(await screen.findByText("Tạo hợp đồng, kết thúc ngày 04/06/2027")).toBeInTheDocument();
+    expect(screen.getByText(/Hệ thống/)).toBeInTheDocument();
+
+    vi.mocked(getContractHistory).mockResolvedValue([
+      {
+        ...created,
+        action: "Renewed",
+        oldEndDate: "2027-06-04",
+        endDate: "2028-06-04",
+        performedBy: "manager",
+        occurredAtUtc: "2026-12-20T03:00:00Z",
+      },
+      created,
+    ]);
+    rerender(<ContractHistory contract={{ ...contract, endDate: "2028-06-04" }} />);
+    expect(await screen.findByText("Gia hạn từ 04/06/2027 đến 04/06/2028")).toBeInTheDocument();
+    expect(screen.getByText(/manager/)).toBeInTheDocument();
   });
 });
 
