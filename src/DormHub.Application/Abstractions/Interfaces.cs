@@ -1,3 +1,4 @@
+using DormHub.Application.Dtos;
 using DormHub.Domain;
 using DormHub.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -16,9 +17,19 @@ public interface IAppDbContext
     DbSet<Invoice> Invoices { get; }
     DbSet<UtilityReading> UtilityReadings { get; }
     DbSet<AppUser> Users { get; }
+    DbSet<GateAccessCode> GateAccessCodes { get; }
     DbSet<GateAccessLog> GateLogs { get; }
     DatabaseFacade Database { get; }
+    void SetContractRoom(Contract contract, Guid targetRoomId);
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
+}
+
+/// <summary>Caches the list of rooms with free beds (backed by Redis when configured).</summary>
+public interface IVacantRoomCache
+{
+    Task<List<RoomDto>?> GetAsync(Guid? buildingId, CancellationToken ct = default);
+    Task SetAsync(Guid? buildingId, List<RoomDto> rooms, CancellationToken ct = default);
+    Task InvalidateAsync(CancellationToken ct = default);
 }
 
 public interface IClock

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   LayoutDashboard, Building2, Users, FileText, Receipt,
-  DoorOpen, LogOut, Menu, X, RefreshCw, Search,
+  DoorOpen, LogOut, Menu, X, RefreshCw, QrCode, Landmark,
   BedDouble, ClipboardList, UserRound, FileCheck, Wallet, Zap, ChartColumn
 } from "lucide-react";
 
@@ -27,6 +27,11 @@ import MyInvoicesPage from "./features/billing/MyInvoicesPage";
 import ReadingsPage from "./features/billing/ReadingsPage";
 import DashboardPage from "./features/billing/DashboardPage";
 import GateLogsPage from "./features/billing/GateLogsPage";
+import BuildingsPage from "./features/rooms/BuildingsPage";
+import RoomsPage from "./features/rooms/RoomsPage";
+import StudentsPage from "./features/students/StudentsPage";
+import MyQrPage from "./features/gate/MyQrPage";
+import GateScannerPanel from "./features/gate/GateScannerPage";
 
 import ApplicationsPage from "./features/applications/ApplicationsPage";
 import MyApplicationsPage from "./features/applications/MyApplicationsPage";
@@ -39,6 +44,7 @@ import "./App.css";
 
 type Page =
   | "overview"
+  | "buildings"
   | "rooms"
   | "students"
   | "applications"
@@ -49,10 +55,12 @@ type Page =
   | "readings"
   | "dashboard"
   | "my-invoices"
+  | "my-qr"
   | "gate";
 
 const menuItems = [
   { id: "overview", label: "Tổng quan", icon: LayoutDashboard },
+  { id: "buildings", label: "Tòa nhà", icon: Landmark },
   { id: "rooms", label: "Quản lý phòng", icon: Building2 },
   { id: "students", label: "Sinh viên", icon: Users },
   { id: "applications", label: "Đơn đăng ký", icon: ClipboardList },
@@ -63,6 +71,7 @@ const menuItems = [
   { id: "readings", label: "Điện nước", icon: Zap },
   { id: "dashboard", label: "Thống kê", icon: ChartColumn },
   { id: "my-invoices", label: "Hóa đơn của tôi", icon: Receipt },
+  { id: "my-qr", label: "Mã QR của tôi", icon: QrCode },
   { id: "gate", label: "Kiểm soát cổng", icon: DoorOpen },
 ] as const;
 
@@ -107,9 +116,10 @@ function App() {
 
   const [loadingData, setLoadingData] = useState(false);
   const [dataError, setDataError] = useState("");
-  const [search, setSearch] = useState("");
+  const [gateLogVersion, setGateLogVersion] = useState(0);
 
   const isStudent = account?.role === "Student";
+  const isAdmin = account?.role === "Admin";
 
   const loadData = useCallback(async () => {
     if (isStudent) return;
@@ -219,12 +229,6 @@ function App() {
   }
 };
 
-  const filteredStudents = students.filter((student) =>
-    `${student.studentCode} ${student.fullName} ${student.email ?? ""}`
-      .toLowerCase()
-      .includes(search.toLowerCase())
-  );
-
   if (!account) {
     return (
       <div className="login-page">
@@ -306,8 +310,8 @@ function App() {
   const pageTitle =
     menuItems.find((item) => item.id === page)?.label ?? "Tổng quan";
 
-  // Sinh viên chỉ thấy đơn đăng ký, hợp đồng và hóa đơn của mình; nhân viên thấy các trang quản lý.
-  const studentPages = new Set<string>(["my-invoices", "my-contracts", "my-applications"]);
+  // Sinh viên chỉ thấy đơn đăng ký, hợp đồng, hóa đơn và mã QR của mình; nhân viên thấy các trang quản lý.
+  const studentPages = new Set<string>(["my-invoices", "my-contracts", "my-applications", "my-qr"]);
   const visibleMenu = menuItems.filter((item) =>
     isStudent ? studentPages.has(item.id) : !studentPages.has(item.id)
   );
@@ -350,7 +354,6 @@ function App() {
                 onClick={() => {
                   setPage(item.id);
                   setMobileMenu(false);
-                  setSearch("");
                 }}
               >
                 <Icon size={19} />
@@ -529,36 +532,16 @@ function App() {
             </>
           )}
 
+          {page === "buildings" && (
+            <BuildingsPage isAdmin={isAdmin} onChanged={() => void loadData()} />
+          )}
+
           {page === "rooms" && (
-            <section className="content-card table-card">
-              <div className="card-heading">
-                <div>
-                  <h3>Quản lý phòng</h3>
-                  <p>{rooms.length} phòng trong hệ thống</p>
-                </div>
-              </div>
-              <RoomTable rooms={rooms} />
-            </section>
+            <RoomsPage isAdmin={isAdmin} onChanged={() => void loadData()} />
           )}
 
           {page === "students" && (
-            <section className="content-card table-card">
-              <div className="card-heading">
-                <div>
-                  <h3>Quản lý sinh viên</h3>
-                  <p>{students.length} sinh viên trong hệ thống</p>
-                </div>
-              </div>
-              <div className="table-search">
-                <Search size={18} />
-                <input
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Tìm theo mã sinh viên, họ tên hoặc email..."
-                />
-              </div>
-              <StudentTable students={filteredStudents} />
-            </section>
+            <StudentsPage onChanged={() => void loadData()} />
           )}
 
           {page === "contracts" && (
@@ -653,7 +636,14 @@ function App() {
 
           {page === "my-invoices" && <MyInvoicesPage />}
 
-          {page === "gate" && <GateLogsPage />}
+          {page === "my-qr" && <MyQrPage />}
+
+          {page === "gate" && (
+            <div className="gate-stack">
+              <GateScannerPanel onScanned={() => setGateLogVersion((v) => v + 1)} />
+              <GateLogsPage key={gateLogVersion} />
+            </div>
+          )}
 
           <footer className="page-footer">
             © 2026 DormHub · Dormitory Management System
@@ -713,35 +703,6 @@ function RoomTable({ rooms }: { rooms: Room[] }) {
               <td>{room.occupied}</td>
               <td>{money(room.monthlyPrice)}</td>
               <td><span className="status-pill">{displayStatus(room.status)}</span></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function StudentTable({ students }: { students: Student[] }) {
-  if (!students.length) return <EmptyTable />;
-
-  return (
-    <div className="table-scroll">
-      <table>
-        <thead>
-          <tr>
-            <th>Mã sinh viên</th>
-            <th>Họ và tên</th>
-            <th>Email</th>
-            <th>Số điện thoại</th>
-          </tr>
-        </thead>
-        <tbody>
-          {students.map((student) => (
-            <tr key={student.id}>
-              <td><strong>{student.studentCode}</strong></td>
-              <td>{student.fullName}</td>
-              <td>{student.email || "—"}</td>
-              <td>{student.phone || "—"}</td>
             </tr>
           ))}
         </tbody>

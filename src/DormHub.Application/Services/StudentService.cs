@@ -65,5 +65,15 @@ public class StudentService
         return ToDto(student);
     }
 
+    public async Task<StudentDto> UpdateAsync(Guid id, UpdateStudentRequest request, CancellationToken ct = default)
+    {
+        var student = await _db.Students.FirstOrDefaultAsync(s => s.Id == id, ct)
+            ?? throw new NotFoundException("Student not found.");
+
+        student.Update(request.FullName, request.Email, request.Phone);
+        await _db.SaveChangesAsync(ct);
+        return ToDto(student);
+    }
+
     private static StudentDto ToDto(Student s) => new(s.Id, s.StudentCode, s.FullName, s.Email, s.Phone);
 }

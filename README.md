@@ -98,7 +98,7 @@ npm test
 npm run e2e   # cần backend đang chạy ở http://localhost:8080
 ```
 
-Báo cáo tổng hợp tạo bằng `reportgenerator` (xem `.github/workflows/ci.yml`). Chi tiết phần điện nước, hoá đơn, thanh toán, dashboard, lịch sử ra vào và triển khai Vercel xem thêm tại [docs/billing-feature.md](docs/billing-feature.md).
+Báo cáo tổng hợp tạo bằng `reportgenerator` (xem `.github/workflows/ci.yml`). Chi tiết phần điện nước, hoá đơn, thanh toán, dashboard, lịch sử ra vào và triển khai Vercel xem thêm tại [docs/billing-feature.md](docs/billing-feature.md); phần sinh viên, tòa nhà, phòng, chuyển phòng, Redis cache và mã QR cổng xem tại [docs/room-and-gate-feature.md](docs/room-and-gate-feature.md).
 
 ## Bảng phân công
 
@@ -107,7 +107,7 @@ Báo cáo tổng hợp tạo bằng `reportgenerator` (xem `.github/workflows/ci
 | 1 | 0024418255 | Trần Minh Trung Kiên | Điện nước, hoá đơn, thanh toán giả lập, thống kê, lịch sử ra vào (`UtilityReading`, `Invoice`, `GateAccessLog`, `BillingService`, `DashboardService`, `GateService.SearchLogsAsync`, `ReadingsController`, `InvoicesController`, `DashboardController`, `GateController`); giao diện (`frontend/src/features/billing/*`: `ReadingsPage`, `InvoicesPage`, `InvoiceDetail`, `MyInvoicesPage`, `DashboardPage`, `RevenueChart`, `GateLogsPage`); kiểm thử (`BillingServiceTests`, `BillingIntegrationTests`, `invoices.test.tsx`, `dormhub.spec.ts`); cấu hình Vercel (`frontend/vercel.json`) |
 | 2 | | Nam | *(Thành viên tự điền MSSV, họ tên đầy đủ và tệp phụ trách theo Bảng 2)* |
 | 3 | | Huỳnh Như | *(Thành viên tự điền MSSV, họ tên đầy đủ và tệp phụ trách theo Bảng 2)* |
-| 4 | | Thiện | *(Thành viên tự điền MSSV, họ tên đầy đủ và tệp phụ trách theo Bảng 2)* |
+| 4 | 0024417997 | Phạm Chí Thiện | Sinh viên, tòa nhà, phòng, xếp phòng, kiểm tra sức chứa, chuyển phòng, cache Redis danh sách phòng trống, mã QR ra vào cổng & ghi log quét thất bại (`Building`, `Room.CanAccept`, `Student`, `GateAccessCode`, `IVacantRoomCache`, `VacantRoomCache`, `RoomAndGateSyncHook`, `RoomService`, `StudentService`, `GateService`, `RoomsController`, `StudentsController`, `GateController`, `SchemaUpgrades`); giao diện (`frontend/src/features/students/StudentsPage.tsx`, `frontend/src/features/rooms/BuildingsPage.tsx`, `RoomsPage.tsx`, `frontend/src/features/gate/MyQrPage.tsx`, `GateScannerPage.tsx`); kiểm thử (`RoomManagementTests`, `GateQrTests`, `RoomAndGateIntegrationTests`, `rooms.test.tsx`, `gateAndStudents.test.tsx`) |
 
 ## Ghi chú kỹ thuật
 

@@ -71,6 +71,11 @@ export interface CreateBuildingRequest {
   address?: string | null;
 }
 
+export interface UpdateBuildingRequest {
+  name: string;
+  address?: string | null;
+}
+
 export const getBuildings = async (): Promise<Building[]> => {
   const response = await api.get<Building[]>("/buildings");
   return response.data;
@@ -80,6 +85,14 @@ export const createBuilding = async (
   data: CreateBuildingRequest
 ): Promise<Building> => {
   const response = await api.post<Building>("/buildings", data);
+  return response.data;
+};
+
+export const updateBuilding = async (
+  id: string,
+  data: UpdateBuildingRequest
+): Promise<Building> => {
+  const response = await api.put<Building>(`/buildings/${id}`, data);
   return response.data;
 };
 
@@ -105,6 +118,21 @@ export interface CreateRoomRequest {
 export interface UpdateRoomRequest {
   capacity?: number | null;
   status?: string | null;
+  monthlyPrice?: number | null;
+}
+
+export interface RoomResident {
+  contractId: string;
+  studentId: string;
+  studentCode: string;
+  fullName: string;
+  startDate: string;
+  endDate: string;
+}
+
+export interface TransferRoomRequest {
+  contractId: string;
+  targetRoomId: string;
 }
 
 export const getRooms = async (params?: {
@@ -135,6 +163,18 @@ export const updateRoom = async (
   return response.data;
 };
 
+export const getRoomResidents = async (roomId: string): Promise<RoomResident[]> => {
+  const response = await api.get<RoomResident[]>(`/rooms/${roomId}/residents`);
+  return response.data;
+};
+
+export const transferRoom = async (
+  data: TransferRoomRequest
+): Promise<Contract> => {
+  const response = await api.post<Contract>("/rooms/transfer", data);
+  return response.data;
+};
+
 // ==================== STUDENTS ====================
 
 export interface Student {
@@ -153,6 +193,12 @@ export interface CreateStudentRequest {
   password: string;
 }
 
+export interface UpdateStudentRequest {
+  fullName: string;
+  email?: string | null;
+  phone?: string | null;
+}
+
 export const getStudents = async (
   search?: string
 ): Promise<Student[]> => {
@@ -166,6 +212,14 @@ export const createStudent = async (
   data: CreateStudentRequest
 ): Promise<Student> => {
   const response = await api.post<Student>("/students", data);
+  return response.data;
+};
+
+export const updateStudent = async (
+  id: string,
+  data: UpdateStudentRequest
+): Promise<Student> => {
+  const response = await api.put<Student>(`/students/${id}`, data);
   return response.data;
 };
 
@@ -559,6 +613,27 @@ export interface GateScanRequest {
   token: string;
 }
 
+export interface GateScanResult {
+  granted: boolean;
+  reason: string;
+  studentCode: string | null;
+  studentName: string | null;
+  room: string | null;
+}
+
+export interface GateAccessCode {
+  contractId: string;
+  studentCode: string;
+  studentName: string;
+  building: string;
+  roomNumber: string;
+  startDate: string;
+  endDate: string;
+  token: string;
+  expiresAtUtc: string;
+  isRevoked: boolean;
+}
+
 export const getGateLogs = async (
   take = 50,
   filters: GateLogFilters = {}
@@ -569,8 +644,29 @@ export const getGateLogs = async (
   return response.data;
 };
 
-export const scanGate = async (data: GateScanRequest) => {
-  const response = await api.post("/gate/scan", data);
+export const scanGate = async (
+  data: GateScanRequest
+): Promise<GateScanResult> => {
+  const response = await api.post<GateScanResult>("/gate/scan", data);
+  return response.data;
+};
+
+export const getMyQr = async (): Promise<GateAccessCode> => {
+  const response = await api.get<GateAccessCode>("/me/qr");
+  return response.data;
+};
+
+export const getGateQr = async (
+  contractId: string
+): Promise<GateAccessCode> => {
+  const response = await api.get<GateAccessCode>(`/gate/qr/${contractId}`);
+  return response.data;
+};
+
+export const getContractQrBlob = async (contractId: string): Promise<Blob> => {
+  const response = await api.get<Blob>(`/contracts/${contractId}/qr`, {
+    responseType: "blob",
+  });
   return response.data;
 };
 
