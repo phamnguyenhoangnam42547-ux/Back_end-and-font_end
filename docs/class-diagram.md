@@ -45,10 +45,11 @@ classDiagram
         +DateOnly StartDate
         +DateOnly EndDate
         +ContractStatus Status
+        +string? TerminationReason
         +Create(...)$ Contract
         +IsInEffectOn(DateOnly) bool
-        +Terminate(DateOnly)
-        +Renew(DateOnly)
+        +Terminate(DateOnly, string?)
+        +Renew(DateOnly, DateOnly)
         +MarkExpired()
         +QrExpiresAtUtc() DateTime
     }
