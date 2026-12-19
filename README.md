@@ -72,7 +72,7 @@ Cách dùng Swagger: gọi `POST /api/auth/login`, copy `accessToken`, bấm **A
 | Sinh viên, xem phòng, hợp đồng, hóa đơn, thu tiền, quét QR cổng | ✔ | ✔ | |
 | `GET /api/me/contracts`, `/api/me/invoices`, QR của chính mình | | | ✔ |
 | Nộp, huỷ, xem đơn đăng ký của mình (`POST /api/applications`, `GET /api/applications/me`, `POST /api/applications/{id}/cancel`) | | | ✔ |
-| Xem mọi đơn, từ chối đơn (`GET /api/applications`, `POST /api/applications/{id}/reject`) | ✔ | ✔ | |
+| Xem mọi đơn, duyệt đơn (tự tạo hợp đồng), từ chối đơn (`GET /api/applications`, `POST /api/applications/{id}/approve`, `POST /api/applications/{id}/reject`) | ✔ | ✔ | |
 
 ## Luồng demo nhanh
 
