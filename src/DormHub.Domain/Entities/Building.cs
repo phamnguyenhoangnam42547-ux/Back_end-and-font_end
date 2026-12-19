@@ -13,9 +13,14 @@ public class Building
 
     public Building(string name, string? address)
     {
+        Update(name, address);
+    }
+
+    public void Update(string name, string? address)
+    {
         if (string.IsNullOrWhiteSpace(name))
             throw new BusinessRuleException("Building name is required.");
         Name = name.Trim();
-        Address = address?.Trim();
+        Address = string.IsNullOrWhiteSpace(address) ? null : address.Trim();
     }
 }

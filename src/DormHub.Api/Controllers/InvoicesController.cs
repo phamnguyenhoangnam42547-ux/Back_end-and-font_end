@@ -11,10 +11,19 @@ namespace DormHub.Api.Controllers;
 [Route("api")]
 public class InvoicesController : ControllerBase
 {
-    private readonly InvoiceService _invoices;
-    public InvoicesController(InvoiceService invoices) => _invoices = invoices;
+    private readonly BillingService _invoices;
+    public InvoicesController(BillingService invoices) => _invoices = invoices;
 
-    /// <summary>Enter a room's meter readings for a month; creates one invoice per resident (progressive electricity tiers).</summary>
+    /// <summary>Price a room's month and show each resident's share without saving anything.</summary>
+    [HttpPost("invoices/preview")]
+    [Authorize(Roles = "Admin,Manager")]
+    public async Task<ActionResult<BillPreviewDto>> Preview(GenerateInvoicesRequest request, CancellationToken ct) =>
+        Ok(await _invoices.PreviewAsync(request, ct));
+
+    /// <summary>
+    /// Create one invoice per resident for a room's month (progressive electricity tiers, split by residents).
+    /// Send the meter readings, or omit them when the month's readings were already recorded.
+    /// </summary>
     [HttpPost("invoices/generate")]
     [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<List<InvoiceDto>>> Generate(GenerateInvoicesRequest request, CancellationToken ct) =>
