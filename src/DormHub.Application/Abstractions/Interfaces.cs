@@ -11,7 +11,9 @@ public interface IAppDbContext
     DbSet<Building> Buildings { get; }
     DbSet<Room> Rooms { get; }
     DbSet<Student> Students { get; }
+    DbSet<DormApplication> Applications { get; }
     DbSet<Contract> Contracts { get; }
+    DbSet<ContractHistory> ContractHistories { get; }
     DbSet<Invoice> Invoices { get; }
     DbSet<UtilityReading> UtilityReadings { get; }
     DbSet<AppUser> Users { get; }

@@ -227,6 +227,7 @@ export const updateStudent = async (
 
 export interface Contract {
   id: string;
+  contractNumber?: string | null;
   studentId: string;
   studentCode: string;
   studentName: string;
@@ -237,6 +238,31 @@ export interface Contract {
   endDate: string;
   status: string;
   terminatedOn: string | null;
+  terminationReason?: string | null;
+}
+
+/** Nội dung tờ hợp đồng để xem và in. */
+export interface ContractDocument {
+  id: string;
+  contractNumber: string;
+  signedOn: string;
+  studentCode: string;
+  studentName: string;
+  studentEmail: string | null;
+  studentPhone: string | null;
+  building: string;
+  buildingAddress: string | null;
+  roomNumber: string;
+  roomCapacity: number;
+  monthlyPrice: number;
+  startDate: string;
+  endDate: string;
+  /** null khi thời hạn không tròn tháng. */
+  durationMonths: number | null;
+  durationDays: number;
+  status: string;
+  terminatedOn: string | null;
+  terminationReason: string | null;
 }
 
 export interface CreateContractRequest {
@@ -259,6 +285,32 @@ export const getContract = async (id: string): Promise<Contract> => {
   return response.data;
 };
 
+export const getContractDocument = async (id: string): Promise<ContractDocument> => {
+  const response = await api.get<ContractDocument>(`/contracts/${id}/document`);
+  return response.data;
+};
+
+export interface ContractHistoryItem {
+  action: "Created" | "Renewed" | "Terminated" | "Expired";
+  oldEndDate: string | null;
+  endDate: string;
+  note: string | null;
+  /** Tên đăng nhập của người thực hiện; null nếu do hệ thống. */
+  performedBy: string | null;
+  occurredAtUtc: string;
+}
+
+export const getContractHistory = async (id: string): Promise<ContractHistoryItem[]> => {
+  const response = await api.get<ContractHistoryItem[]>(`/contracts/${id}/history`);
+  return response.data;
+};
+
+/** Hợp đồng của sinh viên đang đăng nhập. */
+export const getMyContracts = async (): Promise<Contract[]> => {
+  const response = await api.get<Contract[]>("/me/contracts");
+  return response.data;
+};
+
 export const createContract = async (
   data: CreateContractRequest
 ): Promise<Contract> => {
@@ -267,10 +319,12 @@ export const createContract = async (
 };
 
 export const terminateContract = async (
-  id: string
+  id: string,
+  reason: string
 ): Promise<Contract> => {
   const response = await api.post<Contract>(
-    `/contracts/${id}/terminate`
+    `/contracts/${id}/terminate`,
+    { reason }
   );
   return response.data;
 };
@@ -284,6 +338,67 @@ export const renewContract = async (
     data
   );
   return response.data;
+};
+
+// ==================== APPLICATIONS ====================
+
+export type ApplicationStatus = "Pending" | "Approved" | "Rejected" | "Cancelled";
+export type StayTerm = "OneYear" | "TwoYears";
+
+export interface DormApplication {
+  id: string;
+  studentId: string;
+  studentCode: string;
+  studentName: string;
+  startDate: string;
+  endDate: string;
+  preferredRoomType: string | null;
+  note: string | null;
+  status: ApplicationStatus;
+  rejectReason: string | null;
+  submittedAtUtc: string;
+  reviewedAtUtc: string | null;
+}
+
+export interface SubmitApplicationRequest {
+  startDate: string;
+  term: StayTerm;
+  preferredRoomType: string | null;
+  note: string | null;
+}
+
+export const submitApplication = async (
+  data: SubmitApplicationRequest
+): Promise<DormApplication> => {
+  const response = await api.post<DormApplication>("/applications", data);
+  return response.data;
+};
+
+/** Đơn của sinh viên đang đăng nhập. */
+export const getMyApplications = async (): Promise<DormApplication[]> => {
+  const response = await api.get<DormApplication[]>("/applications/me");
+  return response.data;
+};
+
+export const cancelApplication = async (id: string): Promise<void> => {
+  await api.post(`/applications/${id}/cancel`);
+};
+
+export const getApplications = async (
+  status?: ApplicationStatus
+): Promise<DormApplication[]> => {
+  const response = await api.get<DormApplication[]>("/applications", { params: { status } });
+  return response.data;
+};
+
+/** Duyệt đơn: API xếp phòng và trả về hợp đồng vừa tạo. */
+export const approveApplication = async (id: string, roomId: string): Promise<Contract> => {
+  const response = await api.post<Contract>(`/applications/${id}/approve`, { roomId });
+  return response.data;
+};
+
+export const rejectApplication = async (id: string, reason: string): Promise<void> => {
+  await api.post(`/applications/${id}/reject`, { reason });
 };
 
 // ==================== INVOICES ====================

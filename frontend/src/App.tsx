@@ -1,9 +1,10 @@
 
 import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   LayoutDashboard, Building2, Users, FileText, Receipt,
   DoorOpen, LogOut, Menu, X, RefreshCw, QrCode, Landmark,
-  BedDouble, UserRound, FileCheck, Wallet, Zap, ChartColumn
+  BedDouble, ClipboardList, UserRound, FileCheck, Wallet, Zap, ChartColumn
 } from "lucide-react";
 
 import {
@@ -32,6 +33,13 @@ import StudentsPage from "./features/students/StudentsPage";
 import MyQrPage from "./features/gate/MyQrPage";
 import GateScannerPanel from "./features/gate/GateScannerPage";
 
+import ApplicationsPage from "./features/applications/ApplicationsPage";
+import MyApplicationsPage from "./features/applications/MyApplicationsPage";
+import ContractActions from "./features/contracts/ContractActions";
+import ContractHistory from "./features/contracts/ContractHistory";
+import ContractDocumentView from "./features/contracts/ContractDocumentView";
+import MyContractsPage from "./features/contracts/MyContractsPage";
+
 import "./App.css";
 
 type Page =
@@ -39,7 +47,10 @@ type Page =
   | "buildings"
   | "rooms"
   | "students"
+  | "applications"
+  | "my-applications"
   | "contracts"
+  | "my-contracts"
   | "invoices"
   | "readings"
   | "dashboard"
@@ -52,7 +63,10 @@ const menuItems = [
   { id: "buildings", label: "Tòa nhà", icon: Landmark },
   { id: "rooms", label: "Quản lý phòng", icon: Building2 },
   { id: "students", label: "Sinh viên", icon: Users },
+  { id: "applications", label: "Đơn đăng ký", icon: ClipboardList },
+  { id: "my-applications", label: "Đơn đăng ký của tôi", icon: ClipboardList },
   { id: "contracts", label: "Hợp đồng", icon: FileText },
+  { id: "my-contracts", label: "Hợp đồng của tôi", icon: FileText },
   { id: "invoices", label: "Hóa đơn", icon: Receipt },
   { id: "readings", label: "Điện nước", icon: Zap },
   { id: "dashboard", label: "Thống kê", icon: ChartColumn },
@@ -96,6 +110,7 @@ function App() {
   const [contracts, setContracts] = useState<Contract[]>([]);
   const [selectedContract, setSelectedContract] = useState<Contract | null>(null);
   const [contractDetailLoading, setContractDetailLoading] = useState(false);
+  const [documentId, setDocumentId] = useState<string | null>(null);
   const [contractActionError, setContractActionError] = useState("");
   const [invoices, setInvoices] = useState<Invoice[]>([]);
 
@@ -295,8 +310,8 @@ function App() {
   const pageTitle =
     menuItems.find((item) => item.id === page)?.label ?? "Tổng quan";
 
-  // Sinh viên chỉ thấy "Hóa đơn của tôi" và "Mã QR của tôi"; nhân viên thấy các trang quản lý.
-  const studentPages = new Set<string>(["my-invoices", "my-qr"]);
+  // Sinh viên chỉ thấy đơn đăng ký, hợp đồng, hóa đơn và mã QR của mình; nhân viên thấy các trang quản lý.
+  const studentPages = new Set<string>(["my-invoices", "my-contracts", "my-applications", "my-qr"]);
   const visibleMenu = menuItems.filter((item) =>
     isStudent ? studentPages.has(item.id) : !studentPages.has(item.id)
   );
@@ -549,13 +564,13 @@ function App() {
   <p className="data-error">{contractActionError}</p>
 )}
 
-{selectedContract && (
+{selectedContract && createPortal(
   <div className="modal-overlay">
     <div className="contract-modal">
       <div className="card-heading">
         <div>
           <h3>Chi tiết hợp đồng</h3>
-          <p>Thông tin hợp đồng</p>
+          <p>Số {selectedContract.contractNumber ?? "—"}</p>
         </div>
         <button
           type="button"
@@ -574,9 +589,31 @@ function App() {
         <div><strong>Ngày kết thúc</strong><p>{selectedContract.endDate}</p></div>
         <div><strong>Trạng thái</strong><p>{displayStatus(selectedContract.status)}</p></div>
         <div><strong>Ngày chấm dứt</strong><p>{selectedContract.terminatedOn || "Chưa chấm dứt"}</p></div>
+        {selectedContract.terminationReason && (
+          <div><strong>Lý do chấm dứt</strong><p>{selectedContract.terminationReason}</p></div>
+        )}
       </div>
+      <ContractActions
+        contract={selectedContract}
+        onChanged={(contract) => {
+          setSelectedContract(contract);
+          void loadData();
+        }}
+      />
+      <button
+        type="button"
+        className="ct-open"
+        onClick={() => {
+          setDocumentId(selectedContract.id);
+          setSelectedContract(null);
+        }}
+      >
+        Xem và in hợp đồng
+      </button>
+      <ContractHistory contract={selectedContract} />
     </div>
-  </div>
+  </div>,
+  document.body
 )}
             </section>
           )}
@@ -584,6 +621,16 @@ function App() {
           {page === "invoices" && <InvoicesPage />}
 
           {page === "readings" && <ReadingsPage />}
+
+          {page === "applications" && <ApplicationsPage onChanged={() => void loadData()} />}
+
+          {page === "my-applications" && <MyApplicationsPage />}
+
+          {page === "my-contracts" && <MyContractsPage />}
+
+          {documentId && (
+            <ContractDocumentView contractId={documentId} onClose={() => setDocumentId(null)} />
+          )}
 
           {page === "dashboard" && <DashboardPage />}
 

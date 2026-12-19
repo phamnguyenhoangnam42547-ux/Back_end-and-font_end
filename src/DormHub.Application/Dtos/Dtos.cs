@@ -1,4 +1,6 @@
+using System.ComponentModel.DataAnnotations;
 using DormHub.Domain;
+using DormHub.Domain.Entities;
 
 namespace DormHub.Application.Dtos;
 
@@ -21,12 +23,43 @@ public record RoomDto(Guid Id, string Building, string Number, int Capacity, int
 public record TransferRoomRequest(Guid ContractId, Guid TargetRoomId);
 public record RoomResidentDto(Guid ContractId, Guid StudentId, string StudentCode, string FullName, DateOnly StartDate, DateOnly EndDate);
 
+// ---- Dormitory applications ----
+public record SubmitApplicationRequest(DateOnly StartDate,
+    [Required, EnumDataType(typeof(StayTerm))] StayTerm? Term,
+    [StringLength(DormApplication.MaxRoomTypeLength)] string? PreferredRoomType,
+    [StringLength(DormApplication.MaxNoteLength)] string? Note);
+public record ApproveApplicationRequest([Required] Guid? RoomId);
+public record RejectApplicationRequest(
+    [Required, StringLength(DormApplication.MaxRejectReasonLength, MinimumLength = DormApplication.MinRejectReasonLength)]
+    string Reason);
+public record ApplicationDto(Guid Id, Guid StudentId, string StudentCode, string StudentName,
+    DateOnly StartDate, DateOnly EndDate, string? PreferredRoomType, string? Note,
+    ApplicationStatus Status, string? RejectReason, DateTime SubmittedAtUtc, DateTime? ReviewedAtUtc);
+
 // ---- Contracts ----
 public record CreateContractRequest(Guid StudentId, Guid RoomId, DateOnly StartDate, DateOnly EndDate);
+/// <param name="PerformedBy">Username of the account, or null when the system did it.</param>
+public record ContractHistoryDto(ContractAction Action, DateOnly? OldEndDate, DateOnly EndDate, string? Note,
+    string? PerformedBy, DateTime OccurredAtUtc);
+
 public record RenewContractRequest(DateOnly NewEndDate);
+public record TerminateContractRequest(
+    [StringLength(Contract.MaxTerminationReasonLength, MinimumLength = Contract.MinTerminationReasonLength)]
+    string? Reason);
 public record ContractDto(Guid Id, Guid StudentId, string StudentCode, string StudentName,
     Guid RoomId, string Building, string RoomNumber, DateOnly StartDate, DateOnly EndDate,
-    ContractStatus Status, DateOnly? TerminatedOn);
+    ContractStatus Status, DateOnly? TerminatedOn)
+{
+    public string? TerminationReason { get; init; }
+    public string? ContractNumber { get; init; }
+}
+
+/// <summary>Everything printed on the paper contract.</summary>
+public record ContractDocumentDto(Guid Id, string ContractNumber, DateOnly SignedOn,
+    string StudentCode, string StudentName, string? StudentEmail, string? StudentPhone,
+    string Building, string? BuildingAddress, string RoomNumber, int RoomCapacity, decimal MonthlyPrice,
+    DateOnly StartDate, DateOnly EndDate, int? DurationMonths, int DurationDays,
+    ContractStatus Status, DateOnly? TerminatedOn, string? TerminationReason);
 public record QrTokenDto(string Token, DateTime ExpiresAtUtc);
 
 // ---- Utility readings ----

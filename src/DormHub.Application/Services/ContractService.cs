@@ -1,4 +1,5 @@
 using System.Data;
+using System.Data.Common;
 using DormHub.Application.Abstractions;
 using DormHub.Application.Dtos;
 using DormHub.Domain;
@@ -29,7 +30,13 @@ public class ContractService
     /// Runs in a serializable transaction on relational providers to prevent two concurrent
     /// requests from filling the same last bed.
     /// </summary>
-    public async Task<ContractDto> CreateAsync(CreateContractRequest request, CancellationToken ct = default)
+    /// <param name="beforeSave">
+    /// Extra change to save together with the contract, run once every rule has passed
+    /// (for example marking the dormitory application as approved).
+    /// </param>
+    /// <param name="actorId">Account doing this, written to the contract history.</param>
+    public async Task<ContractDto> CreateAsync(CreateContractRequest request, CancellationToken ct = default,
+        Action? beforeSave = null, Guid? actorId = null)
     {
         var useTransaction = _db.Database.IsRelational();
         var tx = useTransaction ? await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct) : null;
@@ -51,12 +58,20 @@ public class ContractService
                 c => c.RoomId == room.Id && c.Status == ContractStatus.Active && c.EndDate >= today, ct);
             room.EnsureCanAccommodate(occupied);
 
-            var contract = Contract.Create(student.Id, room.Id, request.StartDate, request.EndDate, today);
+            var contract = Contract.Create(student.Id, room.Id, request.StartDate, request.EndDate, today,
+                await NextContractNumberAsync(today.Year, ct), room.MonthlyPrice);
+            beforeSave?.Invoke();
+            Record(contract, ContractAction.Created, actorId);
             _db.Contracts.Add(contract);
             await _db.SaveChangesAsync(ct);
             if (tx is not null) await tx.CommitAsync(ct);
 
             return await GetAsync(contract.Id, ct);
+        }
+        catch (Exception ex) when (IsConcurrencyConflict(ex))
+        {
+            throw new BusinessRuleException(
+                "Someone else changed this data at the same time. Reload the page and try again.");
         }
         finally
         {
@@ -77,18 +92,62 @@ public class ContractService
         await _db.Contracts.Where(c => c.Id == id).Select(Projection).FirstOrDefaultAsync(ct)
         ?? throw new NotFoundException("Contract not found.");
 
-    public async Task<ContractDto> TerminateAsync(Guid id, CancellationToken ct = default)
+    /// <summary>The paper contract, ready to print. Students may only open their own.</summary>
+    public async Task<ContractDocumentDto> GetDocumentAsync(Guid id, Guid? requesterStudentId, CancellationToken ct = default)
+    {
+        var c = await _db.Contracts.Include(x => x.Student).Include(x => x.Room!.Building)
+            .FirstOrDefaultAsync(x => x.Id == id, ct)
+            ?? throw new NotFoundException("Contract not found.");
+        if (requesterStudentId is not null && c.StudentId != requesterStudentId)
+            throw new ForbiddenException("You can only view your own contract.");
+
+        return new ContractDocumentDto(c.Id, c.ContractNumber, c.SignedOn,
+            c.Student!.StudentCode, c.Student.FullName, c.Student.Email, c.Student.Phone,
+            c.Room!.Building!.Name, c.Room.Building.Address, c.Room.Number, c.Room.Capacity, c.MonthlyPrice,
+            c.StartDate, c.EndDate, Contract.WholeMonths(c.StartDate, c.EndDate),
+            c.EndDate.DayNumber - c.StartDate.DayNumber, c.Status, c.TerminatedOn, c.TerminationReason);
+    }
+
+    /// <summary>Everything that happened to a contract, newest first.</summary>
+    public async Task<List<ContractHistoryDto>> GetHistoryAsync(Guid id, CancellationToken ct = default)
+    {
+        await FindAsync(id, ct);
+        return await _db.ContractHistories
+            .Where(h => h.ContractId == id)
+            .OrderByDescending(h => h.OccurredAtUtc)
+            .Select(h => new ContractHistoryDto(h.Action, h.OldEndDate, h.EndDate, h.Note,
+                _db.Users.Where(u => u.Id == h.PerformedBy).Select(u => u.Username).FirstOrDefault(),
+                h.OccurredAtUtc))
+            .ToListAsync(ct);
+    }
+
+    /// <summary>
+    /// Ends a contract early (checkout), which frees the bed.
+    /// Rule: the student must first pay every invoice, including those of earlier contracts.
+    /// </summary>
+    public async Task<ContractDto> TerminateAsync(Guid id, string? reason = null, CancellationToken ct = default,
+        Guid? actorId = null)
     {
         var contract = await FindAsync(id, ct);
-        contract.Terminate(_clock.Today);
+        var unpaid = await _db.Invoices.CountAsync(
+            i => i.Contract!.StudentId == contract.StudentId && i.Status == InvoiceStatus.Unpaid, ct);
+        if (unpaid > 0)
+            throw new BusinessRuleException(
+                $"The student still has {unpaid} unpaid invoice(s); collect them before terminating the contract.");
+
+        contract.Terminate(_clock.Today, reason);
+        Record(contract, ContractAction.Terminated, actorId);
         await _db.SaveChangesAsync(ct);
         return await GetAsync(id, ct);
     }
 
-    public async Task<ContractDto> RenewAsync(Guid id, RenewContractRequest request, CancellationToken ct = default)
+    public async Task<ContractDto> RenewAsync(Guid id, RenewContractRequest request, CancellationToken ct = default,
+        Guid? actorId = null)
     {
         var contract = await FindAsync(id, ct);
-        contract.Renew(request.NewEndDate);
+        var oldEndDate = contract.EndDate;
+        contract.Renew(request.NewEndDate, _clock.Today);
+        Record(contract, ContractAction.Renewed, actorId, oldEndDate);
         await _db.SaveChangesAsync(ct);
         return await GetAsync(id, ct);
     }
@@ -100,6 +159,7 @@ public class ContractService
         var overdue = await _db.Contracts
             .Where(c => c.Status == ContractStatus.Active && c.EndDate < today)
             .ToListAsync(ct);
+        foreach (var c in overdue) Record(c, ContractAction.Expired, actorId: null);
         foreach (var c in overdue) c.MarkExpired();
         await _db.SaveChangesAsync(ct);
         return overdue.Count;
@@ -128,7 +188,34 @@ public class ContractService
         await _db.Contracts.FirstOrDefaultAsync(c => c.Id == id, ct)
         ?? throw new NotFoundException("Contract not found.");
 
+    /// <summary>Adds a history line; the caller's SaveChanges stores it together with the change itself.</summary>
+    private void Record(Contract contract, ContractAction action, Guid? actorId, DateOnly? oldEndDate = null) =>
+        _db.ContractHistories.Add(new ContractHistory(contract, action, actorId, _clock.UtcNow, oldEndDate));
+
+    /// <summary>
+    /// Contracts are never deleted, so counting them gives the next number of the year. Two simultaneous
+    /// requests cannot take the same number: the serializable transaction and the unique index stop the second.
+    /// </summary>
+    private async Task<string> NextContractNumberAsync(int year, CancellationToken ct)
+    {
+        var prefix = Contract.NumberPrefix(year);
+        var count = await _db.Contracts.CountAsync(c => c.ContractNumber.StartsWith(prefix), ct);
+        return Contract.FormatNumber(year, count + 1);
+    }
+
+    /// <summary>
+    /// True when the database refused the change because of another simultaneous request:
+    /// 40001 = serialization failure, 23505 = unique index violated (second active contract or duplicate number).
+    /// </summary>
+    private static bool IsConcurrencyConflict(Exception ex) =>
+        ex is DbUpdateConcurrencyException
+        || ex.GetBaseException() is DbException { SqlState: "40001" or "23505" };
+
     private static readonly System.Linq.Expressions.Expression<Func<Contract, ContractDto>> Projection = c =>
         new ContractDto(c.Id, c.StudentId, c.Student!.StudentCode, c.Student.FullName,
-            c.RoomId, c.Room!.Building!.Name, c.Room.Number, c.StartDate, c.EndDate, c.Status, c.TerminatedOn);
+            c.RoomId, c.Room!.Building!.Name, c.Room.Number, c.StartDate, c.EndDate, c.Status, c.TerminatedOn)
+        {
+            TerminationReason = c.TerminationReason,
+            ContractNumber = c.ContractNumber
+        };
 }

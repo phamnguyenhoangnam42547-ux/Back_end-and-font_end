@@ -35,7 +35,7 @@ export interface DormFixture {
  */
 export async function createDormFixture(
   api: APIRequestContext,
-  options: { withInvoice?: boolean } = {}
+  options: { withInvoice?: boolean; withContract?: boolean } = {}
 ): Promise<DormFixture> {
   const token = await apiLogin(api, "admin", "Admin@123");
   const headers = { Authorization: `Bearer ${token}` };
@@ -57,6 +57,8 @@ export async function createDormFixture(
   });
   expect(studentResponse.ok(), "create student").toBeTruthy();
   const student = await studentResponse.json();
+
+  if (options.withContract === false) return { studentCode, studentName, roomNumber: `E${suffix}` };
 
   const today = new Date();
   const end = new Date(today);
