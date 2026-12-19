@@ -72,6 +72,9 @@ public class AppDbContext : DbContext, IAppDbContext
         {
             e.ToTable("contracts");
             e.HasKey(x => x.Id);
+            e.Property(x => x.ContractNumber).HasMaxLength(20);
+            e.HasIndex(x => x.ContractNumber).IsUnique();
+            e.Property(x => x.MonthlyPrice).HasPrecision(18, 0);
             e.Property(x => x.TerminationReason).HasMaxLength(Contract.MaxTerminationReasonLength);
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
             e.HasOne(x => x.Student).WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);

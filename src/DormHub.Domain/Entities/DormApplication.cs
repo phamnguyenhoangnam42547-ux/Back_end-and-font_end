@@ -30,20 +30,19 @@ public class DormApplication
 
     private DormApplication() { }
 
-    public static DormApplication Submit(Guid studentId, DateOnly start, DateOnly end,
+    public static DormApplication Submit(Guid studentId, DateOnly start, StayTerm term,
         string? preferredRoomType, string? note, DateOnly today, DateTime submittedAtUtc)
     {
         if (start < today)
             throw new BusinessRuleException("Application start date cannot be in the past.");
-        if (end.DayNumber - start.DayNumber < Contract.MinimumDurationDays)
-            throw new BusinessRuleException(
-                $"Application must cover at least {Contract.MinimumDurationDays} days.");
+        if (!Enum.IsDefined(term))
+            throw new BusinessRuleException("Stay term must be one semester or one school year.");
 
         return new DormApplication
         {
             StudentId = studentId,
             StartDate = start,
-            EndDate = end,
+            EndDate = start.AddMonths((int)term),
             PreferredRoomType = CleanOptional(preferredRoomType, MaxRoomTypeLength, "Preferred room type"),
             Note = CleanOptional(note, MaxNoteLength, "Note"),
             SubmittedAtUtc = submittedAtUtc

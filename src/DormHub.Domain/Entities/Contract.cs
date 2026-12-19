@@ -10,6 +10,13 @@ public class Contract
     private const int VietnamUtcOffsetHours = 7;
 
     public Guid Id { get; private set; } = Guid.NewGuid();
+
+    /// <summary>Number printed on the paper contract, for example HD-2026-0001.</summary>
+    public string ContractNumber { get; private set; } = string.Empty;
+    public DateOnly SignedOn { get; private set; }
+
+    /// <summary>Room fee agreed when signing; later price changes of the room do not alter it.</summary>
+    public decimal MonthlyPrice { get; private set; }
     public Guid StudentId { get; private set; }
     public Student? Student { get; private set; }
     public Guid RoomId { get; private set; }
@@ -22,7 +29,8 @@ public class Contract
 
     private Contract() { }
 
-    public static Contract Create(Guid studentId, Guid roomId, DateOnly start, DateOnly end, DateOnly today)
+    public static Contract Create(Guid studentId, Guid roomId, DateOnly start, DateOnly end, DateOnly today,
+        string contractNumber, decimal monthlyPrice)
     {
         if (end <= start)
             throw new BusinessRuleException("Contract end date must be after the start date.");
@@ -31,13 +39,33 @@ public class Contract
         if (end < today)
             throw new BusinessRuleException("Contract end date is already in the past.");
 
+        if (string.IsNullOrWhiteSpace(contractNumber))
+            throw new BusinessRuleException("Contract number is required.");
+        if (monthlyPrice < 0)
+            throw new BusinessRuleException("Contract price cannot be negative.");
+
         return new Contract
         {
+            ContractNumber = contractNumber,
+            SignedOn = today,
+            MonthlyPrice = monthlyPrice,
             StudentId = studentId,
             RoomId = roomId,
             StartDate = start,
             EndDate = end
         };
+    }
+
+    public static string NumberPrefix(int year) => $"HD-{year}-";
+
+    /// <summary>Builds the contract number, for example (2026, 1) gives HD-2026-0001.</summary>
+    public static string FormatNumber(int year, int sequence) => $"{NumberPrefix(year)}{sequence:0000}";
+
+    /// <summary>Length in whole months, or null when the period is not an exact number of months.</summary>
+    public static int? WholeMonths(DateOnly start, DateOnly end)
+    {
+        var months = (end.Year - start.Year) * 12 + end.Month - start.Month;
+        return months > 0 && start.AddMonths(months) == end ? months : null;
     }
 
     public bool IsInEffectOn(DateOnly date) =>

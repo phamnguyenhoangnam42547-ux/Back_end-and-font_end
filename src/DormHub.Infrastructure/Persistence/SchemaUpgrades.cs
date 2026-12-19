@@ -13,6 +13,26 @@ public static class SchemaUpgrades
         ALTER TABLE contracts ADD COLUMN IF NOT EXISTS "TerminationReason" character varying(300);
         """;
 
+    /// <summary>Existing contracts get a number per start year and the current price of their room.</summary>
+    private const string AddContractDocumentColumns = """
+        ALTER TABLE contracts ADD COLUMN IF NOT EXISTS "ContractNumber" character varying(20);
+        ALTER TABLE contracts ADD COLUMN IF NOT EXISTS "SignedOn" date;
+        ALTER TABLE contracts ADD COLUMN IF NOT EXISTS "MonthlyPrice" numeric(18,0);
+        UPDATE contracts c
+        SET "ContractNumber" = n.number, "SignedOn" = c."StartDate", "MonthlyPrice" = n.price
+        FROM (
+            SELECT k."Id", r."MonthlyPrice" AS price,
+                   'HD-' || to_char(k."StartDate", 'YYYY') || '-' || lpad((row_number() OVER (
+                       PARTITION BY to_char(k."StartDate", 'YYYY') ORDER BY k."StartDate", k."Id"))::text, 4, '0') AS number
+            FROM contracts k JOIN rooms r ON r."Id" = k."RoomId"
+        ) n
+        WHERE n."Id" = c."Id" AND c."ContractNumber" IS NULL;
+        ALTER TABLE contracts ALTER COLUMN "ContractNumber" SET NOT NULL;
+        ALTER TABLE contracts ALTER COLUMN "SignedOn" SET NOT NULL;
+        ALTER TABLE contracts ALTER COLUMN "MonthlyPrice" SET NOT NULL;
+        CREATE UNIQUE INDEX IF NOT EXISTS "IX_contracts_ContractNumber" ON contracts ("ContractNumber");
+        """;
+
     private const string CreateDormApplications = """
         CREATE TABLE IF NOT EXISTS dorm_applications (
             "Id" uuid NOT NULL,
@@ -55,6 +75,7 @@ public static class SchemaUpgrades
     {
         if (!db.Database.IsRelational()) return;
         await db.Database.ExecuteSqlRawAsync(AddContractTerminationReason, ct);
+        await db.Database.ExecuteSqlRawAsync(AddContractDocumentColumns, ct);
         await db.Database.ExecuteSqlRawAsync(CreateDormApplications, ct);
         await db.Database.ExecuteSqlRawAsync(CreateUtilityReadings, ct);
     }

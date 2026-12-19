@@ -20,7 +20,8 @@ public record UpdateRoomRequest(int? Capacity, RoomStatus? Status);
 public record RoomDto(Guid Id, string Building, string Number, int Capacity, int Occupied, decimal MonthlyPrice, RoomStatus Status);
 
 // ---- Dormitory applications ----
-public record SubmitApplicationRequest(DateOnly StartDate, DateOnly EndDate,
+public record SubmitApplicationRequest(DateOnly StartDate,
+    [Required, EnumDataType(typeof(StayTerm))] StayTerm? Term,
     [StringLength(DormApplication.MaxRoomTypeLength)] string? PreferredRoomType,
     [StringLength(DormApplication.MaxNoteLength)] string? Note);
 public record ApproveApplicationRequest([Required] Guid? RoomId);
@@ -42,7 +43,15 @@ public record ContractDto(Guid Id, Guid StudentId, string StudentCode, string St
     ContractStatus Status, DateOnly? TerminatedOn)
 {
     public string? TerminationReason { get; init; }
+    public string? ContractNumber { get; init; }
 }
+
+/// <summary>Everything printed on the paper contract.</summary>
+public record ContractDocumentDto(Guid Id, string ContractNumber, DateOnly SignedOn,
+    string StudentCode, string StudentName, string? StudentEmail, string? StudentPhone,
+    string Building, string? BuildingAddress, string RoomNumber, int RoomCapacity, decimal MonthlyPrice,
+    DateOnly StartDate, DateOnly EndDate, int? DurationMonths, int DurationDays,
+    ContractStatus Status, DateOnly? TerminatedOn, string? TerminationReason);
 public record QrTokenDto(string Token, DateTime ExpiresAtUtc);
 
 // ---- Utility readings ----

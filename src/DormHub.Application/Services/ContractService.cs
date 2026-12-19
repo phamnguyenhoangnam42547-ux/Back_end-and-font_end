@@ -57,7 +57,8 @@ public class ContractService
                 c => c.RoomId == room.Id && c.Status == ContractStatus.Active && c.EndDate >= today, ct);
             room.EnsureCanAccommodate(occupied);
 
-            var contract = Contract.Create(student.Id, room.Id, request.StartDate, request.EndDate, today);
+            var contract = Contract.Create(student.Id, room.Id, request.StartDate, request.EndDate, today,
+                await NextContractNumberAsync(today.Year, ct), room.MonthlyPrice);
             beforeSave?.Invoke();
             _db.Contracts.Add(contract);
             await _db.SaveChangesAsync(ct);
@@ -88,6 +89,22 @@ public class ContractService
     public async Task<ContractDto> GetAsync(Guid id, CancellationToken ct = default) =>
         await _db.Contracts.Where(c => c.Id == id).Select(Projection).FirstOrDefaultAsync(ct)
         ?? throw new NotFoundException("Contract not found.");
+
+    /// <summary>The paper contract, ready to print. Students may only open their own.</summary>
+    public async Task<ContractDocumentDto> GetDocumentAsync(Guid id, Guid? requesterStudentId, CancellationToken ct = default)
+    {
+        var c = await _db.Contracts.Include(x => x.Student).Include(x => x.Room!.Building)
+            .FirstOrDefaultAsync(x => x.Id == id, ct)
+            ?? throw new NotFoundException("Contract not found.");
+        if (requesterStudentId is not null && c.StudentId != requesterStudentId)
+            throw new ForbiddenException("You can only view your own contract.");
+
+        return new ContractDocumentDto(c.Id, c.ContractNumber, c.SignedOn,
+            c.Student!.StudentCode, c.Student.FullName, c.Student.Email, c.Student.Phone,
+            c.Room!.Building!.Name, c.Room.Building.Address, c.Room.Number, c.Room.Capacity, c.MonthlyPrice,
+            c.StartDate, c.EndDate, Contract.WholeMonths(c.StartDate, c.EndDate),
+            c.EndDate.DayNumber - c.StartDate.DayNumber, c.Status, c.TerminatedOn, c.TerminationReason);
+    }
 
     /// <summary>
     /// Ends a contract early (checkout), which frees the bed.
@@ -151,8 +168,19 @@ public class ContractService
         ?? throw new NotFoundException("Contract not found.");
 
     /// <summary>
+    /// Contracts are never deleted, so counting them gives the next number of the year. Two simultaneous
+    /// requests cannot take the same number: the serializable transaction and the unique index stop the second.
+    /// </summary>
+    private async Task<string> NextContractNumberAsync(int year, CancellationToken ct)
+    {
+        var prefix = Contract.NumberPrefix(year);
+        var count = await _db.Contracts.CountAsync(c => c.ContractNumber.StartsWith(prefix), ct);
+        return Contract.FormatNumber(year, count + 1);
+    }
+
+    /// <summary>
     /// True when the database refused the change because of another simultaneous request:
-    /// 40001 = serialization failure, 23505 = unique index violated (second active contract).
+    /// 40001 = serialization failure, 23505 = unique index violated (second active contract or duplicate number).
     /// </summary>
     private static bool IsConcurrencyConflict(Exception ex) =>
         ex is DbUpdateConcurrencyException
@@ -162,6 +190,7 @@ public class ContractService
         new ContractDto(c.Id, c.StudentId, c.Student!.StudentCode, c.Student.FullName,
             c.RoomId, c.Room!.Building!.Name, c.Room.Number, c.StartDate, c.EndDate, c.Status, c.TerminatedOn)
         {
-            TerminationReason = c.TerminationReason
+            TerminationReason = c.TerminationReason,
+            ContractNumber = c.ContractNumber
         };
 }

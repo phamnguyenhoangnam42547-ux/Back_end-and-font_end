@@ -43,7 +43,7 @@ public class ApplicationService
         if (await HasPendingAsync(studentId, ct))
             throw new BusinessRuleException(PendingExistsMessage);
 
-        var application = DormApplication.Submit(studentId, request.StartDate, request.EndDate,
+        var application = DormApplication.Submit(studentId, request.StartDate, request.Term!.Value,
             request.PreferredRoomType, request.Note, today, _clock.UtcNow);
         _db.Applications.Add(application);
         try

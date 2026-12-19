@@ -11,7 +11,7 @@ public class DormApplicationTests
     private static readonly Guid Reviewer = Guid.NewGuid();
 
     private static DormApplication NewApplication(string? roomType = null, string? note = null) =>
-        DormApplication.Submit(Guid.NewGuid(), Today, Today.AddMonths(5), roomType, note, Today, Now);
+        DormApplication.Submit(Guid.NewGuid(), Today, StayTerm.OneSemester, roomType, note, Today, Now);
 
     [Fact]
     public void Submit_ValidRequest_IsPendingAndTrimsText()
@@ -27,15 +27,21 @@ public class DormApplicationTests
     [Fact]
     public void Submit_StartInPast_Throws() =>
         Assert.Throws<BusinessRuleException>(() => DormApplication.Submit(
-            Guid.NewGuid(), Today.AddDays(-1), Today.AddMonths(5), null, null, Today, Now));
+            Guid.NewGuid(), Today.AddDays(-1), StayTerm.OneSemester, null, null, Today, Now));
 
     [Theory]
-    [InlineData(-1)]
-    [InlineData(0)]
-    [InlineData(29)]
-    public void Submit_PeriodTooShort_Throws(int days) =>
+    [InlineData(StayTerm.OneSemester, 5)]
+    [InlineData(StayTerm.SchoolYear, 10)]
+    public void Submit_Term_SetsEndDate(StayTerm term, int months)
+    {
+        var app = DormApplication.Submit(Guid.NewGuid(), Today, term, null, null, Today, Now);
+        Assert.Equal(Today.AddMonths(months), app.EndDate);
+    }
+
+    [Fact]
+    public void Submit_UnknownTerm_Throws() =>
         Assert.Throws<BusinessRuleException>(() => DormApplication.Submit(
-            Guid.NewGuid(), Today, Today.AddDays(days), null, null, Today, Now));
+            Guid.NewGuid(), Today, (StayTerm)3, null, null, Today, Now));
 
     [Fact]
     public void Submit_NoteTooLong_Throws() =>

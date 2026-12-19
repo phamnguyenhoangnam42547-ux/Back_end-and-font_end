@@ -34,6 +34,12 @@ public class ContractsController : ControllerBase
     public async Task<ActionResult<ContractDto>> Get(Guid id, CancellationToken ct) =>
         Ok(await _contracts.GetAsync(id, ct));
 
+    /// <summary>Data of the printable contract. Students may only open their own.</summary>
+    [HttpGet("contracts/{id:guid}/document")]
+    [Authorize]
+    public async Task<ActionResult<ContractDocumentDto>> Document(Guid id, CancellationToken ct) =>
+        Ok(await _contracts.GetDocumentAsync(id, User.StudentId(), ct));
+
     /// <summary>End a contract early. Rejected while the student has unpaid invoices. The reason is optional.</summary>
     [HttpPost("contracts/{id:guid}/terminate")]
     [Authorize(Roles = "Admin,Manager")]

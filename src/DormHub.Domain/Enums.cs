@@ -26,6 +26,13 @@ public enum InvoiceStatus
     Paid = 2
 }
 
+/// <summary>How long a student registers to stay. The value is the number of months.</summary>
+public enum StayTerm
+{
+    OneSemester = 5,
+    SchoolYear = 10
+}
+
 public enum ApplicationStatus
 {
     Pending = 1,

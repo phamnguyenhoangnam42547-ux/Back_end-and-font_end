@@ -86,6 +86,19 @@ public class ContractServiceTests
     }
 
     [Fact]
+    public async Task Create_NumbersContractsInOrder_AndKeepsPriceOfSigningDay()
+    {
+        var room = await _f.AddRoomAsync(2, price: 320_000m);
+        var first = await _f.AssignAsync((await _f.AddStudentAsync("SV001")).Id, room.Id);
+        var second = await _f.AssignAsync((await _f.AddStudentAsync("SV002")).Id, room.Id);
+
+        Assert.Equal(("HD-2026-0001", "HD-2026-0002"), (first.ContractNumber, second.ContractNumber));
+        var document = await _f.Contracts.GetDocumentAsync(second.Id, null);
+        Assert.Equal((320_000m, 6, _f.Today), (document.MonthlyPrice, document.DurationMonths, document.SignedOn));
+        await Assert.ThrowsAsync<ForbiddenException>(() => _f.Contracts.GetDocumentAsync(second.Id, first.StudentId));
+    }
+
+    [Fact]
     public async Task Terminate_WithUnpaidInvoice_IsRejectedUntilPaid()
     {
         var room = await _f.AddRoomAsync();

@@ -49,7 +49,7 @@ public class ApplicationIntegrationTests
     private static SubmitApplicationRequest ValidRequest()
     {
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
-        return new SubmitApplicationRequest(today.AddDays(1), today.AddMonths(5), "4 people", null);
+        return new SubmitApplicationRequest(today.AddDays(1), StayTerm.OneSemester, "4 people", null);
     }
 
     [Fact]
@@ -115,8 +115,16 @@ public class ApplicationIntegrationTests
         Assert.Equal(rooms[0].Id, Assert.Single(contracts!).RoomId);
         Assert.Equal(HttpStatusCode.Conflict, (await manager.PostAsJsonAsync(url, request)).StatusCode);
 
+        // Printable contract: the owner can open it, another student cannot.
+        var documentUrl = $"/api/contracts/{contracts![0].Id}/document";
+        var document = await student.GetFromJsonAsync<ContractDocumentDto>(documentUrl, JsonOptions);
+        Assert.Equal((5, rooms[0].MonthlyPrice), (document!.DurationMonths, document.MonthlyPrice));
+        Assert.Matches(@"^HD-\d{4}-0003$", document.ContractNumber);
+        using var otherStudent = await LoginAsync(factory, "SV001", DbSeeder.StudentPassword);
+        Assert.Equal(HttpStatusCode.Forbidden, (await otherStudent.GetAsync(documentUrl)).StatusCode);
+
         // Checkout: a too short reason is invalid input; a contract can be terminated only once, body optional.
-        var terminateUrl = $"/api/contracts/{contracts![0].Id}/terminate";
+        var terminateUrl = $"/api/contracts/{contracts[0].Id}/terminate";
         Assert.Equal(HttpStatusCode.BadRequest,
             (await manager.PostAsJsonAsync(terminateUrl, new TerminateContractRequest("no"))).StatusCode);
         var terminated = await manager.PostAsJsonAsync(terminateUrl, new TerminateContractRequest("Moved out"));
@@ -137,6 +145,18 @@ public class ApplicationIntegrationTests
             (await student.PostAsync($"/api/applications/{app.Id}/cancel", null)).StatusCode);
         var after = await student.GetFromJsonAsync<ApplicationDto>($"/api/applications/{app.Id}", JsonOptions);
         Assert.Equal(ApplicationStatus.Cancelled, after!.Status);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("{\"startDate\":\"2099-01-04\",\"term\":3}")]
+    public async Task Submit_MissingOrUnknownTerm_IsBadRequest(string json)
+    {
+        using var factory = new ApiFactory();
+        using var student = await LoginAsync(factory, "SV003", DbSeeder.StudentPassword);
+        var response = await student.PostAsync("/api/applications",
+            new StringContent(json, System.Text.Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
     [Fact]
