@@ -9,24 +9,6 @@ namespace DormHub.Infrastructure.Persistence;
 /// </summary>
 public static class SchemaUpgrades
 {
-    private const string CreateUtilityReadings = """
-        CREATE TABLE IF NOT EXISTS utility_readings (
-            "Id" uuid NOT NULL,
-            "RoomId" uuid NOT NULL,
-            "Month" integer NOT NULL,
-            "Year" integer NOT NULL,
-            "PreviousElectric" numeric(18,2) NOT NULL,
-            "PreviousWater" numeric(18,2) NOT NULL,
-            "ElectricReading" numeric(18,2) NOT NULL,
-            "WaterReading" numeric(18,2) NOT NULL,
-            "RecordedAtUtc" timestamp with time zone NOT NULL,
-            CONSTRAINT "PK_utility_readings" PRIMARY KEY ("Id"),
-            CONSTRAINT "FK_utility_readings_rooms_RoomId" FOREIGN KEY ("RoomId") REFERENCES rooms ("Id") ON DELETE RESTRICT
-        );
-        CREATE UNIQUE INDEX IF NOT EXISTS "IX_utility_readings_RoomId_Month_Year"
-            ON utility_readings ("RoomId", "Month", "Year");
-        """;
-
     private const string CreateDormApplications = """
         CREATE TABLE IF NOT EXISTS dorm_applications (
             "Id" uuid NOT NULL,
@@ -47,10 +29,28 @@ public static class SchemaUpgrades
             ON dorm_applications ("StudentId") WHERE "Status" = 'Pending';
         """;
 
+    private const string CreateUtilityReadings = """
+        CREATE TABLE IF NOT EXISTS utility_readings (
+            "Id" uuid NOT NULL,
+            "RoomId" uuid NOT NULL,
+            "Month" integer NOT NULL,
+            "Year" integer NOT NULL,
+            "PreviousElectric" numeric(18,2) NOT NULL,
+            "PreviousWater" numeric(18,2) NOT NULL,
+            "ElectricReading" numeric(18,2) NOT NULL,
+            "WaterReading" numeric(18,2) NOT NULL,
+            "RecordedAtUtc" timestamp with time zone NOT NULL,
+            CONSTRAINT "PK_utility_readings" PRIMARY KEY ("Id"),
+            CONSTRAINT "FK_utility_readings_rooms_RoomId" FOREIGN KEY ("RoomId") REFERENCES rooms ("Id") ON DELETE RESTRICT
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS "IX_utility_readings_RoomId_Month_Year"
+            ON utility_readings ("RoomId", "Month", "Year");
+        """;
+
     public static async Task ApplyAsync(AppDbContext db, CancellationToken ct = default)
     {
         if (!db.Database.IsRelational()) return;
-        await db.Database.ExecuteSqlRawAsync(CreateUtilityReadings, ct);
         await db.Database.ExecuteSqlRawAsync(CreateDormApplications, ct);
+        await db.Database.ExecuteSqlRawAsync(CreateUtilityReadings, ct);
     }
 }

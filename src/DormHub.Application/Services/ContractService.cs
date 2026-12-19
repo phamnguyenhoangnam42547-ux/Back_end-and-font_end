@@ -1,4 +1,5 @@
 using System.Data;
+using System.Data.Common;
 using DormHub.Application.Abstractions;
 using DormHub.Application.Dtos;
 using DormHub.Domain;
@@ -29,7 +30,12 @@ public class ContractService
     /// Runs in a serializable transaction on relational providers to prevent two concurrent
     /// requests from filling the same last bed.
     /// </summary>
-    public async Task<ContractDto> CreateAsync(CreateContractRequest request, CancellationToken ct = default)
+    /// <param name="beforeSave">
+    /// Extra change to save together with the contract, run once every rule has passed
+    /// (for example marking the dormitory application as approved).
+    /// </param>
+    public async Task<ContractDto> CreateAsync(CreateContractRequest request, CancellationToken ct = default,
+        Action? beforeSave = null)
     {
         var useTransaction = _db.Database.IsRelational();
         var tx = useTransaction ? await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct) : null;
@@ -52,11 +58,17 @@ public class ContractService
             room.EnsureCanAccommodate(occupied);
 
             var contract = Contract.Create(student.Id, room.Id, request.StartDate, request.EndDate, today);
+            beforeSave?.Invoke();
             _db.Contracts.Add(contract);
             await _db.SaveChangesAsync(ct);
             if (tx is not null) await tx.CommitAsync(ct);
 
             return await GetAsync(contract.Id, ct);
+        }
+        catch (Exception ex) when (IsConcurrencyConflict(ex))
+        {
+            throw new BusinessRuleException(
+                "Someone else changed this data at the same time. Reload the page and try again.");
         }
         finally
         {
@@ -127,6 +139,14 @@ public class ContractService
     private async Task<Contract> FindAsync(Guid id, CancellationToken ct) =>
         await _db.Contracts.FirstOrDefaultAsync(c => c.Id == id, ct)
         ?? throw new NotFoundException("Contract not found.");
+
+    /// <summary>
+    /// True when the database refused the change because of another simultaneous request:
+    /// 40001 = serialization failure, 23505 = unique index violated (second active contract).
+    /// </summary>
+    private static bool IsConcurrencyConflict(Exception ex) =>
+        ex is DbUpdateConcurrencyException
+        || ex.GetBaseException() is DbException { SqlState: "40001" or "23505" };
 
     private static readonly System.Linq.Expressions.Expression<Func<Contract, ContractDto>> Projection = c =>
         new ContractDto(c.Id, c.StudentId, c.Student!.StudentCode, c.Student.FullName,

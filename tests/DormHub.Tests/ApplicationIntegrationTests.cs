@@ -92,6 +92,31 @@ public class ApplicationIntegrationTests
     }
 
     [Fact]
+    public async Task Approve_ByManager_CreatesContractVisibleToStudent()
+    {
+        using var factory = new ApiFactory();
+        using var student = await LoginAsync(factory, "SV003", DbSeeder.StudentPassword);
+        using var manager = await LoginAsync(factory, "manager", DbSeeder.ManagerPassword);
+        var submitted = await student.PostAsJsonAsync("/api/applications", ValidRequest());
+        var app = (await submitted.Content.ReadFromJsonAsync<ApplicationDto>(JsonOptions))!;
+        var rooms = await manager.GetFromJsonAsync<List<RoomDto>>("/api/rooms?onlyWithVacancy=true", JsonOptions);
+        var url = $"/api/applications/{app.Id}/approve";
+        var request = new ApproveApplicationRequest(rooms![0].Id);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await student.PostAsJsonAsync(url, request)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await manager.PostAsJsonAsync(url, new ApproveApplicationRequest(null))).StatusCode);
+
+        var approved = await manager.PostAsJsonAsync(url, request);
+        Assert.Equal(HttpStatusCode.Created, approved.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await manager.GetAsync(approved.Headers.Location)).StatusCode);
+
+        var contracts = await student.GetFromJsonAsync<List<ContractDto>>("/api/me/contracts", JsonOptions);
+        Assert.Equal(rooms[0].Id, Assert.Single(contracts!).RoomId);
+        Assert.Equal(HttpStatusCode.Conflict, (await manager.PostAsJsonAsync(url, request)).StatusCode);
+    }
+
+    [Fact]
     public async Task Cancel_OwnPendingApplication_ReturnsNoContent()
     {
         using var factory = new ApiFactory();

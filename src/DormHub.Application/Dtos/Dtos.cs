@@ -23,6 +23,7 @@ public record RoomDto(Guid Id, string Building, string Number, int Capacity, int
 public record SubmitApplicationRequest(DateOnly StartDate, DateOnly EndDate,
     [StringLength(DormApplication.MaxRoomTypeLength)] string? PreferredRoomType,
     [StringLength(DormApplication.MaxNoteLength)] string? Note);
+public record ApproveApplicationRequest([Required] Guid? RoomId);
 public record RejectApplicationRequest(
     [Required, StringLength(DormApplication.MaxRejectReasonLength, MinimumLength = DormApplication.MinRejectReasonLength)]
     string Reason);

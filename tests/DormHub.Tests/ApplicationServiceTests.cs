@@ -93,6 +93,64 @@ public class ApplicationServiceTests
     }
 
     [Fact]
+    public async Task Approve_CreatesActiveContractForRequestedPeriod()
+    {
+        var room = await _f.AddRoomAsync(1);
+        var student = await _f.AddStudentAsync("SV001");
+        var app = await SubmitAsync(student.Id);
+
+        var contract = await _f.Applications.ApproveAsync(app.Id, Guid.NewGuid(), room.Id);
+
+        Assert.Equal(ContractStatus.Active, contract.Status);
+        Assert.Equal((student.Id, room.Id), (contract.StudentId, contract.RoomId));
+        Assert.Equal((app.StartDate, app.EndDate), (contract.StartDate, contract.EndDate));
+        var approved = await _f.Applications.GetAsync(app.Id, null);
+        Assert.Equal(ApplicationStatus.Approved, approved.Status);
+        Assert.NotNull(approved.ReviewedAtUtc);
+    }
+
+    [Fact]
+    public async Task Approve_FullRoom_KeepsApplicationPendingSoAnotherRoomCanBeChosen()
+    {
+        var full = await _f.AddRoomAsync(1, number: "A101");
+        var free = await _f.AddRoomAsync(1, number: "A102");
+        await _f.AssignAsync((await _f.AddStudentAsync("SV001")).Id, full.Id);
+        var app = await SubmitAsync((await _f.AddStudentAsync("SV002")).Id);
+
+        var ex = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => _f.Applications.ApproveAsync(app.Id, Guid.NewGuid(), full.Id));
+        Assert.Contains("full", ex.Message);
+        Assert.Equal(ApplicationStatus.Pending, (await _f.Applications.GetAsync(app.Id, null)).Status);
+
+        var contract = await _f.Applications.ApproveAsync(app.Id, Guid.NewGuid(), free.Id);
+        Assert.Equal(free.Id, contract.RoomId);
+    }
+
+    [Fact]
+    public async Task Approve_ProcessedApplication_CreatesNoSecondContract()
+    {
+        var room = await _f.AddRoomAsync(4);
+        var student = await _f.AddStudentAsync("SV001");
+        var app = await SubmitAsync(student.Id);
+        await _f.Applications.ApproveAsync(app.Id, Guid.NewGuid(), room.Id);
+
+        var ex = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => _f.Applications.ApproveAsync(app.Id, Guid.NewGuid(), room.Id));
+        Assert.Contains("Only a pending application", ex.Message);
+        Assert.Single(await _f.Contracts.ListAsync(null, student.Id));
+    }
+
+    [Fact]
+    public async Task Approve_UnknownRoom_IsNotFoundAndStaysPending()
+    {
+        var app = await SubmitAsync((await _f.AddStudentAsync("SV001")).Id);
+
+        await Assert.ThrowsAsync<NotFoundException>(
+            () => _f.Applications.ApproveAsync(app.Id, Guid.NewGuid(), Guid.NewGuid()));
+        Assert.Equal(ApplicationStatus.Pending, (await _f.Applications.GetAsync(app.Id, null)).Status);
+    }
+
+    [Fact]
     public async Task UnknownApplication_IsNotFound()
     {
         await Assert.ThrowsAsync<NotFoundException>(() => _f.Applications.GetAsync(Guid.NewGuid(), null));

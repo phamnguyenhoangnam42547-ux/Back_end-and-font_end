@@ -14,12 +14,15 @@ public class ApplicationService
 {
     private readonly IAppDbContext _db;
     private readonly IClock _clock;
+    private readonly ContractService _contracts;
     private readonly ILogger<ApplicationService> _logger;
 
-    public ApplicationService(IAppDbContext db, IClock clock, ILogger<ApplicationService> logger)
+    public ApplicationService(IAppDbContext db, IClock clock, ContractService contracts,
+        ILogger<ApplicationService> logger)
     {
         _db = db;
         _clock = clock;
+        _contracts = contracts;
         _logger = logger;
     }
 
@@ -90,6 +93,25 @@ public class ApplicationService
         application.Cancel();
         await SaveStatusChangeAsync(ct);
         _logger.LogInformation("Application {ApplicationId} cancelled by its student", id);
+    }
+
+    /// <summary>
+    /// Approves a pending application and creates the student's contract in the chosen room.
+    /// Both are saved in one transaction: if the room is full, the application stays pending
+    /// and the manager can choose another room.
+    /// </summary>
+    public async Task<ContractDto> ApproveAsync(Guid id, Guid reviewerId, Guid roomId, CancellationToken ct = default)
+    {
+        var application = await FindAsync(id, ct);
+        application.EnsurePending("approved");
+
+        var contract = await _contracts.CreateAsync(
+            new CreateContractRequest(application.StudentId, roomId, application.StartDate, application.EndDate), ct,
+            beforeSave: () => application.Approve(reviewerId, _clock.UtcNow));
+
+        _logger.LogInformation("Application {ApplicationId} approved by {ReviewerId}, contract {ContractId} created",
+            id, reviewerId, contract.Id);
+        return contract;
     }
 
     public async Task<ApplicationDto> RejectAsync(Guid id, Guid reviewerId, string reason,

@@ -51,6 +51,15 @@ public class ApplicationsController : ControllerBase
     public async Task<ActionResult<ApplicationDto>> Get(Guid id, CancellationToken ct) =>
         Ok(await _applications.GetAsync(id, User.StudentId(), ct));
 
+    /// <summary>Approve a pending application: assigns the room and creates the contract.</summary>
+    [HttpPost("{id:guid}/approve")]
+    [Authorize(Roles = "Admin,Manager")]
+    public async Task<ActionResult<ContractDto>> Approve(Guid id, ApproveApplicationRequest request, CancellationToken ct)
+    {
+        var contract = await _applications.ApproveAsync(id, User.UserId(), request.RoomId!.Value, ct);
+        return CreatedAtAction(nameof(ContractsController.Get), "Contracts", new { id = contract.Id }, contract);
+    }
+
     /// <summary>Reject a pending application. A reason is required.</summary>
     [HttpPost("{id:guid}/reject")]
     [Authorize(Roles = "Admin,Manager")]

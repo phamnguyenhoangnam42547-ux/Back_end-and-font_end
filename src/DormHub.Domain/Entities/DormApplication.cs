@@ -78,7 +78,8 @@ public class DormApplication
         Status = ApplicationStatus.Cancelled;
     }
 
-    private void EnsurePending(string action)
+    /// <summary>Business rule: an application is processed only once.</summary>
+    public void EnsurePending(string action)
     {
         if (Status != ApplicationStatus.Pending)
             throw new BusinessRuleException(

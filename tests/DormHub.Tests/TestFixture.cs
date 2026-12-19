@@ -53,8 +53,8 @@ public class TestFixture
         Auth = new AuthService(Db, Hasher, Tokens);
         Students = new StudentService(Db, Hasher);
         Rooms = new RoomService(Db, Clock);
-        Applications = new ApplicationService(Db, Clock, NullLogger<ApplicationService>.Instance);
         Contracts = new ContractService(Db, Clock, Qr, new FakeQrRenderer());
+        Applications = new ApplicationService(Db, Clock, Contracts, NullLogger<ApplicationService>.Instance);
         Invoices = new BillingService(Db, Clock, NullLogger<BillingService>.Instance);
         Dashboard = new DashboardService(Db, Clock);
         Gate = new GateService(Db, Clock, Qr);
