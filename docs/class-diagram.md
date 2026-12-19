@@ -42,11 +42,16 @@ classDiagram
     }
     class Contract {
         +Guid Id
+        +string ContractNumber
+        +DateOnly SignedOn
+        +decimal MonthlyPrice
         +DateOnly StartDate
         +DateOnly EndDate
         +ContractStatus Status
         +string? TerminationReason
         +Create(...)$ Contract
+        +FormatNumber(int, int)$ string
+        +WholeMonths(DateOnly, DateOnly)$ int?
         +IsInEffectOn(DateOnly) bool
         +Terminate(DateOnly, string?)
         +Renew(DateOnly, DateOnly)
