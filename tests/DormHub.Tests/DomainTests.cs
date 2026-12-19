@@ -105,9 +105,32 @@ public class ContractTests
     {
         var c = NewContract();
         var newEnd = c.EndDate.AddMonths(3);
-        c.Renew(newEnd);
+        c.Renew(newEnd, Today);
         Assert.Equal(newEnd, c.EndDate);
-        Assert.Throws<BusinessRuleException>(() => c.Renew(newEnd));
+        Assert.Throws<BusinessRuleException>(() => c.Renew(newEnd, Today));
+    }
+
+    [Fact]
+    public void Renew_OnLastDay_IsAllowed_ButNotAfterTheContractEnded()
+    {
+        var onTime = NewContract();
+        onTime.Renew(onTime.EndDate.AddMonths(3), today: onTime.EndDate);
+
+        var late = NewContract();
+        var ex = Assert.Throws<BusinessRuleException>(
+            () => late.Renew(late.EndDate.AddMonths(3), today: late.EndDate.AddDays(1)));
+        Assert.Contains("already ended", ex.Message);
+    }
+
+    [Fact]
+    public void Terminate_KeepsTrimmedReason_AndRejectsTooShortOne()
+    {
+        var c = NewContract();
+        Assert.Throws<BusinessRuleException>(() => c.Terminate(Today, " no "));
+        Assert.Equal(ContractStatus.Active, c.Status);
+
+        c.Terminate(Today, "  Moved out  ");
+        Assert.Equal("Moved out", c.TerminationReason);
     }
 
     [Fact]
@@ -115,7 +138,7 @@ public class ContractTests
     {
         var c = NewContract();
         c.Terminate(Today);
-        Assert.Throws<BusinessRuleException>(() => c.Renew(Today.AddYears(1)));
+        Assert.Throws<BusinessRuleException>(() => c.Renew(Today.AddYears(1), Today));
     }
 
     [Fact]

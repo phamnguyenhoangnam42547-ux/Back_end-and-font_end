@@ -1,6 +1,7 @@
 using DormHub.Application.Dtos;
 using DormHub.Domain;
 using DormHub.Domain.Common;
+using DormHub.Domain.Entities;
 using DormHub.Infrastructure.Persistence;
 
 namespace DormHub.Tests;
@@ -82,6 +83,51 @@ public class ContractServiceTests
 
         var renewed = await _f.Contracts.RenewAsync(contract.Id, new RenewContractRequest(contract.EndDate.AddMonths(3)));
         Assert.Equal(contract.EndDate.AddMonths(3), renewed.EndDate);
+    }
+
+    [Fact]
+    public async Task Terminate_WithUnpaidInvoice_IsRejectedUntilPaid()
+    {
+        var room = await _f.AddRoomAsync();
+        var student = await _f.AddStudentAsync("SV001");
+        var contract = await _f.AssignAsync(student.Id, room.Id);
+        var invoice = Invoice.Create(contract.Id, 10, 2026, 10, 1, 20_000, 10_000, 300_000, _f.Today);
+        _f.Db.Invoices.Add(invoice);
+        await _f.Db.SaveChangesAsync();
+
+        var ex = await Assert.ThrowsAsync<BusinessRuleException>(() => _f.Contracts.TerminateAsync(contract.Id));
+        Assert.Contains("unpaid", ex.Message);
+        Assert.Equal(ContractStatus.Active, (await _f.Contracts.GetAsync(contract.Id)).Status);
+
+        invoice.MarkPaid(_f.Clock.UtcNow);
+        await _f.Db.SaveChangesAsync();
+        var terminated = await _f.Contracts.TerminateAsync(contract.Id, "Moved out");
+        Assert.Equal(ContractStatus.Terminated, terminated.Status);
+        Assert.Equal("Moved out", terminated.TerminationReason);
+        Assert.Equal(0, (await _f.Rooms.GetAsync(room.Id)).Occupied);
+    }
+
+    [Fact]
+    public async Task Terminate_OtherStudentsDebt_DoesNotBlock()
+    {
+        var room = await _f.AddRoomAsync(2);
+        var payer = await _f.AssignAsync((await _f.AddStudentAsync("SV001")).Id, room.Id);
+        var debtor = await _f.AssignAsync((await _f.AddStudentAsync("SV002")).Id, room.Id);
+        _f.Db.Invoices.Add(Invoice.Create(debtor.Id, 10, 2026, 10, 1, 20_000, 10_000, 300_000, _f.Today));
+        await _f.Db.SaveChangesAsync();
+
+        Assert.Equal(ContractStatus.Terminated, (await _f.Contracts.TerminateAsync(payer.Id)).Status);
+    }
+
+    [Fact]
+    public async Task Renew_AfterEndDate_IsRejectedEvenBeforeTheExpiryJobRuns()
+    {
+        var room = await _f.AddRoomAsync();
+        var contract = await _f.AssignAsync((await _f.AddStudentAsync("SV001")).Id, room.Id, 2);
+        _f.Clock.UtcNow = _f.Clock.UtcNow.AddMonths(3);
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            _f.Contracts.RenewAsync(contract.Id, new RenewContractRequest(contract.EndDate.AddMonths(6))));
     }
 
     [Fact]

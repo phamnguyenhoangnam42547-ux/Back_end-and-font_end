@@ -34,9 +34,15 @@ public record ApplicationDto(Guid Id, Guid StudentId, string StudentCode, string
 // ---- Contracts ----
 public record CreateContractRequest(Guid StudentId, Guid RoomId, DateOnly StartDate, DateOnly EndDate);
 public record RenewContractRequest(DateOnly NewEndDate);
+public record TerminateContractRequest(
+    [StringLength(Contract.MaxTerminationReasonLength, MinimumLength = Contract.MinTerminationReasonLength)]
+    string? Reason);
 public record ContractDto(Guid Id, Guid StudentId, string StudentCode, string StudentName,
     Guid RoomId, string Building, string RoomNumber, DateOnly StartDate, DateOnly EndDate,
-    ContractStatus Status, DateOnly? TerminatedOn);
+    ContractStatus Status, DateOnly? TerminatedOn)
+{
+    public string? TerminationReason { get; init; }
+}
 public record QrTokenDto(string Token, DateTime ExpiresAtUtc);
 
 // ---- Utility readings ----

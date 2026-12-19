@@ -114,6 +114,15 @@ public class ApplicationIntegrationTests
         var contracts = await student.GetFromJsonAsync<List<ContractDto>>("/api/me/contracts", JsonOptions);
         Assert.Equal(rooms[0].Id, Assert.Single(contracts!).RoomId);
         Assert.Equal(HttpStatusCode.Conflict, (await manager.PostAsJsonAsync(url, request)).StatusCode);
+
+        // Checkout: a too short reason is invalid input; a contract can be terminated only once, body optional.
+        var terminateUrl = $"/api/contracts/{contracts![0].Id}/terminate";
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await manager.PostAsJsonAsync(terminateUrl, new TerminateContractRequest("no"))).StatusCode);
+        var terminated = await manager.PostAsJsonAsync(terminateUrl, new TerminateContractRequest("Moved out"));
+        var ended = await terminated.Content.ReadFromJsonAsync<ContractDto>(JsonOptions);
+        Assert.Equal((ContractStatus.Terminated, "Moved out"), (ended!.Status, ended.TerminationReason));
+        Assert.Equal(HttpStatusCode.Conflict, (await manager.PostAsync(terminateUrl, null)).StatusCode);
     }
 
     [Fact]

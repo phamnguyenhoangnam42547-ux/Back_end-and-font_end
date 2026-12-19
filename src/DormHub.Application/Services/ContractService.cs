@@ -89,10 +89,20 @@ public class ContractService
         await _db.Contracts.Where(c => c.Id == id).Select(Projection).FirstOrDefaultAsync(ct)
         ?? throw new NotFoundException("Contract not found.");
 
-    public async Task<ContractDto> TerminateAsync(Guid id, CancellationToken ct = default)
+    /// <summary>
+    /// Ends a contract early (checkout), which frees the bed.
+    /// Rule: the student must first pay every invoice, including those of earlier contracts.
+    /// </summary>
+    public async Task<ContractDto> TerminateAsync(Guid id, string? reason = null, CancellationToken ct = default)
     {
         var contract = await FindAsync(id, ct);
-        contract.Terminate(_clock.Today);
+        var unpaid = await _db.Invoices.CountAsync(
+            i => i.Contract!.StudentId == contract.StudentId && i.Status == InvoiceStatus.Unpaid, ct);
+        if (unpaid > 0)
+            throw new BusinessRuleException(
+                $"The student still has {unpaid} unpaid invoice(s); collect them before terminating the contract.");
+
+        contract.Terminate(_clock.Today, reason);
         await _db.SaveChangesAsync(ct);
         return await GetAsync(id, ct);
     }
@@ -100,7 +110,7 @@ public class ContractService
     public async Task<ContractDto> RenewAsync(Guid id, RenewContractRequest request, CancellationToken ct = default)
     {
         var contract = await FindAsync(id, ct);
-        contract.Renew(request.NewEndDate);
+        contract.Renew(request.NewEndDate, _clock.Today);
         await _db.SaveChangesAsync(ct);
         return await GetAsync(id, ct);
     }
@@ -150,5 +160,8 @@ public class ContractService
 
     private static readonly System.Linq.Expressions.Expression<Func<Contract, ContractDto>> Projection = c =>
         new ContractDto(c.Id, c.StudentId, c.Student!.StudentCode, c.Student.FullName,
-            c.RoomId, c.Room!.Building!.Name, c.Room.Number, c.StartDate, c.EndDate, c.Status, c.TerminatedOn);
+            c.RoomId, c.Room!.Building!.Name, c.Room.Number, c.StartDate, c.EndDate, c.Status, c.TerminatedOn)
+        {
+            TerminationReason = c.TerminationReason
+        };
 }

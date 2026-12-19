@@ -4,6 +4,7 @@ using DormHub.Application.Services;
 using DormHub.Domain;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace DormHub.Api.Controllers;
 
@@ -33,11 +34,14 @@ public class ContractsController : ControllerBase
     public async Task<ActionResult<ContractDto>> Get(Guid id, CancellationToken ct) =>
         Ok(await _contracts.GetAsync(id, ct));
 
+    /// <summary>End a contract early. Rejected while the student has unpaid invoices. The reason is optional.</summary>
     [HttpPost("contracts/{id:guid}/terminate")]
     [Authorize(Roles = "Admin,Manager")]
-    public async Task<ActionResult<ContractDto>> Terminate(Guid id, CancellationToken ct) =>
-        Ok(await _contracts.TerminateAsync(id, ct));
+    public async Task<ActionResult<ContractDto>> Terminate(Guid id,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] TerminateContractRequest? request, CancellationToken ct) =>
+        Ok(await _contracts.TerminateAsync(id, request?.Reason, ct));
 
+    /// <summary>Extend an active contract to a later end date. Rejected once the contract has ended.</summary>
     [HttpPost("contracts/{id:guid}/renew")]
     [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<ContractDto>> Renew(Guid id, RenewContractRequest request, CancellationToken ct) =>

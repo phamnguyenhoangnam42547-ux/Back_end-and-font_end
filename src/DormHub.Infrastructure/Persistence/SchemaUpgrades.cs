@@ -9,6 +9,10 @@ namespace DormHub.Infrastructure.Persistence;
 /// </summary>
 public static class SchemaUpgrades
 {
+    private const string AddContractTerminationReason = """
+        ALTER TABLE contracts ADD COLUMN IF NOT EXISTS "TerminationReason" character varying(300);
+        """;
+
     private const string CreateDormApplications = """
         CREATE TABLE IF NOT EXISTS dorm_applications (
             "Id" uuid NOT NULL,
@@ -50,6 +54,7 @@ public static class SchemaUpgrades
     public static async Task ApplyAsync(AppDbContext db, CancellationToken ct = default)
     {
         if (!db.Database.IsRelational()) return;
+        await db.Database.ExecuteSqlRawAsync(AddContractTerminationReason, ct);
         await db.Database.ExecuteSqlRawAsync(CreateDormApplications, ct);
         await db.Database.ExecuteSqlRawAsync(CreateUtilityReadings, ct);
     }
