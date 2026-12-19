@@ -57,3 +57,30 @@ test("hóa đơn: nhân viên thu tiền, sinh viên thấy hóa đơn của mì
   await expect(myRow).toHaveCount(1);
   await expect(myRow.getByText(/625\.000/)).toBeVisible();
 });
+
+test("đơn đăng ký: sinh viên nộp, quản lý duyệt, sinh viên thấy hợp đồng", async ({ page, request }) => {
+  const dorm = await createDormFixture(request, { withContract: false });
+
+  await loginViaUi(page, dorm.studentCode, STUDENT_PASSWORD);
+  await page.getByRole("button", { name: "Đơn đăng ký của tôi" }).click();
+  await page.getByLabel("Thời hạn").selectOption("TwoYears");
+  await page.getByRole("button", { name: "Nộp đơn", exact: true }).click();
+  await expect(page.getByText("Đã nộp đơn.")).toBeVisible();
+  await expect(page.getByText("Chờ duyệt", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Đăng xuất" }).click();
+
+  await loginViaUi(page, "manager", "Manager@123");
+  await page.getByRole("button", { name: "Đơn đăng ký", exact: true }).click();
+  await page.getByRole("button", { name: `Xét duyệt đơn của ${dorm.studentName}` }).click();
+  const dialog = page.getByRole("dialog");
+  const room = dialog.getByRole("option", { name: new RegExp(dorm.roomNumber) });
+  await dialog.getByLabel("Xếp vào phòng").selectOption(await room.getAttribute("value"));
+  await dialog.getByRole("button", { name: "Duyệt và tạo hợp đồng" }).click();
+  await expect(page.getByText(`Đã duyệt đơn của ${dorm.studentName}`)).toBeVisible();
+  await page.getByRole("button", { name: "Đăng xuất" }).click();
+
+  await loginViaUi(page, dorm.studentCode, STUDENT_PASSWORD);
+  await page.getByRole("button", { name: "Hợp đồng của tôi" }).click();
+  await expect(page.getByText(/HD-\d{4}-\d{4}/).first()).toBeVisible();
+  await expect(page.getByText(new RegExp(dorm.roomNumber)).first()).toBeVisible();
+});

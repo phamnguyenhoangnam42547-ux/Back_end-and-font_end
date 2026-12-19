@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   LayoutDashboard, Building2, Users, FileText, Receipt,
   DoorOpen, LogOut, Menu, X, RefreshCw, Search,
-  BedDouble, UserRound, FileCheck, Wallet, Zap, ChartColumn
+  BedDouble, ClipboardList, UserRound, FileCheck, Wallet, Zap, ChartColumn
 } from "lucide-react";
 
 import {
@@ -27,6 +27,8 @@ import ReadingsPage from "./features/billing/ReadingsPage";
 import DashboardPage from "./features/billing/DashboardPage";
 import GateLogsPage from "./features/billing/GateLogsPage";
 
+import ApplicationsPage from "./features/applications/ApplicationsPage";
+import MyApplicationsPage from "./features/applications/MyApplicationsPage";
 import ContractDocumentView from "./features/contracts/ContractDocumentView";
 import MyContractsPage from "./features/contracts/MyContractsPage";
 
@@ -36,6 +38,8 @@ type Page =
   | "overview"
   | "rooms"
   | "students"
+  | "applications"
+  | "my-applications"
   | "contracts"
   | "my-contracts"
   | "invoices"
@@ -48,6 +52,8 @@ const menuItems = [
   { id: "overview", label: "Tổng quan", icon: LayoutDashboard },
   { id: "rooms", label: "Quản lý phòng", icon: Building2 },
   { id: "students", label: "Sinh viên", icon: Users },
+  { id: "applications", label: "Đơn đăng ký", icon: ClipboardList },
+  { id: "my-applications", label: "Đơn đăng ký của tôi", icon: ClipboardList },
   { id: "contracts", label: "Hợp đồng", icon: FileText },
   { id: "my-contracts", label: "Hợp đồng của tôi", icon: FileText },
   { id: "invoices", label: "Hóa đơn", icon: Receipt },
@@ -297,8 +303,8 @@ function App() {
   const pageTitle =
     menuItems.find((item) => item.id === page)?.label ?? "Tổng quan";
 
-  // Sinh viên chỉ thấy hóa đơn và hợp đồng của mình; nhân viên thấy các trang quản lý.
-  const studentPages = new Set<string>(["my-invoices", "my-contracts"]);
+  // Sinh viên chỉ thấy đơn đăng ký, hợp đồng và hóa đơn của mình; nhân viên thấy các trang quản lý.
+  const studentPages = new Set<string>(["my-invoices", "my-contracts", "my-applications"]);
   const visibleMenu = menuItems.filter((item) =>
     isStudent ? studentPages.has(item.id) : !studentPages.has(item.id)
   );
@@ -617,6 +623,10 @@ function App() {
           {page === "invoices" && <InvoicesPage />}
 
           {page === "readings" && <ReadingsPage />}
+
+          {page === "applications" && <ApplicationsPage onChanged={() => void loadData()} />}
+
+          {page === "my-applications" && <MyApplicationsPage />}
 
           {page === "my-contracts" && <MyContractsPage />}
 
