@@ -10,7 +10,7 @@ public class ApplicationServiceTests
 
     private Task<ApplicationDto> SubmitAsync(Guid studentId) =>
         _f.Applications.SubmitAsync(studentId,
-            new SubmitApplicationRequest(_f.Today, StayTerm.OneSemester, "4 people", null));
+            new SubmitApplicationRequest(_f.Today, StayTerm.OneYear, "4 people", null));
 
     [Fact]
     public async Task Submit_NewStudent_CreatesPendingApplication()

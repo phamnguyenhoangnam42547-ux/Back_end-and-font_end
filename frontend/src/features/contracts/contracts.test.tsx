@@ -102,6 +102,8 @@ describe("Printable contract", () => {
 
   it("formats term and date", () => {
     expect(durationLabel(null, 160)).toBe("160 ngày");
+    expect(durationLabel(12, 365)).toBe("1 năm (12 tháng)");
+    expect(durationLabel(24, 730)).toBe("2 năm (24 tháng)");
     expect(longDate("2027-01-04")).toBe("ngày 04 tháng 01 năm 2027");
   });
 });

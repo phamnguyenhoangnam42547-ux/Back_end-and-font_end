@@ -49,7 +49,7 @@ public class ApplicationIntegrationTests
     private static SubmitApplicationRequest ValidRequest()
     {
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
-        return new SubmitApplicationRequest(today.AddDays(1), StayTerm.OneSemester, "4 people", null);
+        return new SubmitApplicationRequest(today.AddDays(1), StayTerm.OneYear, "4 people", null);
     }
 
     [Fact]
@@ -118,7 +118,7 @@ public class ApplicationIntegrationTests
         // Printable contract: the owner can open it, another student cannot.
         var documentUrl = $"/api/contracts/{contracts![0].Id}/document";
         var document = await student.GetFromJsonAsync<ContractDocumentDto>(documentUrl, JsonOptions);
-        Assert.Equal((5, rooms[0].MonthlyPrice), (document!.DurationMonths, document.MonthlyPrice));
+        Assert.Equal((12, rooms[0].MonthlyPrice), (document!.DurationMonths, document.MonthlyPrice));
         Assert.Matches(@"^HD-\d{4}-0003$", document.ContractNumber);
         using var otherStudent = await LoginAsync(factory, "SV001", DbSeeder.StudentPassword);
         Assert.Equal(HttpStatusCode.Forbidden, (await otherStudent.GetAsync(documentUrl)).StatusCode);

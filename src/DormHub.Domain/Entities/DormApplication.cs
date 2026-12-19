@@ -36,7 +36,7 @@ public class DormApplication
         if (start < today)
             throw new BusinessRuleException("Application start date cannot be in the past.");
         if (!Enum.IsDefined(term))
-            throw new BusinessRuleException("Stay term must be one semester or one school year.");
+            throw new BusinessRuleException("Stay term must be one or two years.");
 
         return new DormApplication
         {

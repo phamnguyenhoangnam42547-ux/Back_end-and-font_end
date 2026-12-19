@@ -29,8 +29,8 @@ public enum InvoiceStatus
 /// <summary>How long a student registers to stay. The value is the number of months.</summary>
 public enum StayTerm
 {
-    OneSemester = 5,
-    SchoolYear = 10
+    OneYear = 12,
+    TwoYears = 24
 }
 
 public enum ApplicationStatus
