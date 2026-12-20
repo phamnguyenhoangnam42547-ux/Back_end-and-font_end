@@ -156,10 +156,14 @@ public class RoomService
     }
 
     /// <summary>
-    /// Transfers a student with an effective contract to another available room with capacity.
-    /// Runs in a serializable transaction on relational databases and clears the vacant-room cache.
+    /// Transfers a student with an effective contract to another available room with capacity,
+    /// updates the contract's monthly price to the target room's rate, records a history entry,
+    /// and clears the vacant-room cache. Runs in a serializable transaction on relational databases.
     /// </summary>
-    public async Task<ContractDto> TransferRoomAsync(TransferRoomRequest request, CancellationToken ct = default)
+    public async Task<ContractDto> TransferRoomAsync(
+        TransferRoomRequest request,
+        CancellationToken ct = default,
+        Guid? actorId = null)
     {
         var useTransaction = _db.Database.IsRelational();
         var tx = useTransaction ? await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct) : null;
@@ -168,6 +172,7 @@ public class RoomService
             var today = _clock.Today;
             var contract = await _db.Contracts
                 .Include(c => c.Student)
+                .Include(c => c.Room).ThenInclude(r => r!.Building)
                 .FirstOrDefaultAsync(c => c.Id == request.ContractId, ct)
                 ?? throw new NotFoundException("Contract not found.");
 
@@ -187,21 +192,38 @@ public class RoomService
             targetRoom.EnsureCanAccommodate(targetOccupied);
 
             var previousRoomId = contract.RoomId;
-            _db.SetContractRoom(contract, targetRoom.Id);
+            var oldRoomLabel = contract.Room is null
+                ? previousRoomId.ToString()
+                : $"{contract.Room.Building?.Name} - {contract.Room.Number}";
+            var newRoomLabel = $"{targetRoom.Building?.Name} - {targetRoom.Number}";
+            var oldPrice = contract.MonthlyPrice;
+
+            contract.TransferRoom(targetRoom.Id, targetRoom.MonthlyPrice);
+
+            var historyNote = oldPrice != targetRoom.MonthlyPrice
+                ? $"Từ {oldRoomLabel} sang {newRoomLabel} (giá {oldPrice:N0} → {targetRoom.MonthlyPrice:N0} đ/tháng)"
+                : $"Từ {oldRoomLabel} sang {newRoomLabel}";
+            _db.ContractHistories.Add(new ContractHistory(
+                contract, ContractAction.Transferred, actorId, _clock.UtcNow, note: historyNote));
+
             await _db.SaveChangesAsync(ct);
             if (tx is not null) await tx.CommitAsync(ct);
 
             await InvalidateVacantCacheAsync(ct);
             _logger?.LogInformation(
-                "Transferred contract {ContractId} (student {StudentCode}) from room {OldRoomId} to room {NewRoomId} ({RoomNumber})",
-                contract.Id, contract.Student?.StudentCode, previousRoomId, targetRoom.Id, targetRoom.Number);
+                "Transferred contract {ContractId} (student {StudentCode}) from room {OldRoomId} to room {NewRoomId} ({RoomNumber}), price {OldPrice} -> {NewPrice}",
+                contract.Id, contract.Student?.StudentCode, previousRoomId, targetRoom.Id, targetRoom.Number, oldPrice, targetRoom.MonthlyPrice);
 
             return await _db.Contracts
                 .Where(c => c.Id == contract.Id)
                 .Select(c => new ContractDto(
                     c.Id, c.StudentId, c.Student!.StudentCode, c.Student.FullName,
                     c.RoomId, c.Room!.Building!.Name, c.Room.Number,
-                    c.StartDate, c.EndDate, c.Status, c.TerminatedOn))
+                    c.StartDate, c.EndDate, c.Status, c.TerminatedOn)
+                {
+                    ContractNumber = c.ContractNumber,
+                    TerminationReason = c.TerminationReason
+                })
                 .FirstAsync(ct);
         }
         finally

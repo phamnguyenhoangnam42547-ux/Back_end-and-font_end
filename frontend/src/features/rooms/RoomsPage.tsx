@@ -670,7 +670,7 @@ export default function RoomsPage({ isAdmin, onChanged }: RoomsPageProps) {
             <div className="bl-modal-head">
               <div>
                 <h3 id="transfer-modal-title">Chuyển phòng cho sinh viên</h3>
-                <p>Trả lại chỗ ở phòng cũ và chuyển hợp đồng sang phòng mới còn chỗ trống.</p>
+                <p>Trả lại chỗ phòng cũ, cập nhật giá hợp đồng theo phòng mới và lưu vào lịch sử hợp đồng.</p>
               </div>
               <button
                 type="button"
@@ -718,7 +718,7 @@ export default function RoomsPage({ isAdmin, onChanged }: RoomsPageProps) {
                   <option value="">-- Chọn phòng mới --</option>
                   {transferRoomChoices.map((room) => (
                     <option key={room.id} value={room.id}>
-                      {room.building} - {room.number} ({room.occupied}/{room.capacity} chỗ
+                      {room.building} - {room.number} ({room.occupied}/{room.capacity} chỗ · {money(room.monthlyPrice)}/tháng
                       {room.status === "Maintenance" ? ", đang bảo trì" : ""})
                     </option>
                   ))}

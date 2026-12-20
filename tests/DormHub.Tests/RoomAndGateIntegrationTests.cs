@@ -133,13 +133,33 @@ public class RoomAndGateIntegrationTests
         var onlyVacant = Assert.Single(vacantAfterAssign!);
         Assert.Equal(r2!.Id, onlyVacant.Id);
 
-        // Transfer s1 from r1 to r2
+        // Transfer s1 from r1 (300,000) to r2 (320,000)
         using var transferReq = Authed(HttpMethod.Post, "/api/rooms/transfer", managerToken,
             new TransferRoomRequest(contract1!.Id, r2.Id));
         var transferRes = await client.SendAsync(transferReq);
         Assert.Equal(HttpStatusCode.OK, transferRes.StatusCode);
         var transferred = await transferRes.Content.ReadFromJsonAsync<ContractDto>(JsonOptions);
         Assert.Equal(r2.Id, transferred!.RoomId);
+
+        // Printable contract document reflects the new room and updated monthly price
+        using var docReq = Authed(HttpMethod.Get, $"/api/contracts/{contract1.Id}/document", managerToken);
+        var docRes = await client.SendAsync(docReq);
+        Assert.Equal(HttpStatusCode.OK, docRes.StatusCode);
+        var document = await docRes.Content.ReadFromJsonAsync<ContractDocumentDto>(JsonOptions);
+        Assert.NotNull(document);
+        Assert.Equal("T102", document!.RoomNumber);
+        Assert.Equal(320_000m, document.MonthlyPrice);
+
+        // Contract history includes the Transferred action with manager username and room transition
+        using var historyReq = Authed(HttpMethod.Get, $"/api/contracts/{contract1.Id}/history", managerToken);
+        var historyRes = await client.SendAsync(historyReq);
+        Assert.Equal(HttpStatusCode.OK, historyRes.StatusCode);
+        var history = await historyRes.Content.ReadFromJsonAsync<List<ContractHistoryDto>>(JsonOptions);
+        Assert.NotNull(history);
+        var transferLog = Assert.Single(history!, h => h.Action == ContractAction.Transferred);
+        Assert.Equal("manager", transferLog.PerformedBy);
+        Assert.Contains("T101", transferLog.Note);
+        Assert.Contains("T102", transferLog.Note);
 
         // Now r1 is vacant and r2 is full -> assigning s2 into r2 returns 409, into r1 succeeds
         using var assignR2Full = Authed(HttpMethod.Post, "/api/contracts", managerToken,

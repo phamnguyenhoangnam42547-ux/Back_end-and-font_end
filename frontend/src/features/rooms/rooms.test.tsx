@@ -5,6 +5,7 @@ import {
   createContract,
   createRoom,
   getBuildings,
+  getContractHistory,
   getContracts,
   getRoomResidents,
   getRooms,
@@ -15,6 +16,7 @@ import {
   type Room,
   type Student,
 } from "../../services/api";
+import ContractHistory from "../contracts/ContractHistory";
 import RoomsPage from "./RoomsPage";
 
 vi.mock("../../services/api", async (importOriginal) => {
@@ -25,6 +27,7 @@ vi.mock("../../services/api", async (importOriginal) => {
     getRooms: vi.fn(),
     getStudents: vi.fn(),
     getContracts: vi.fn(),
+    getContractHistory: vi.fn(),
     getRoomResidents: vi.fn(),
     createRoom: vi.fn(),
     updateRoom: vi.fn(),
@@ -265,5 +268,25 @@ describe("Rooms, capacity, assignment and transfer UI", () => {
     render(<RoomsPage isAdmin={false} />);
     await screen.findByText("A101");
     expect(screen.queryByRole("button", { name: "Thêm phòng" })).not.toBeInTheDocument();
+  });
+
+  it("renders Transferred room events inside ContractHistory", async () => {
+    vi.mocked(getContractHistory).mockResolvedValue([
+      {
+        action: "Transferred",
+        oldEndDate: null,
+        endDate: "2027-05-01",
+        note: "Từ Block A - A101 sang Block B - B105 (giá 300,000 → 350,000 đ/tháng)",
+        performedBy: "manager",
+        occurredAtUtc: "2026-12-20T09:00:00Z",
+      },
+    ]);
+
+    render(<ContractHistory contract={activeContract} />);
+
+    expect(
+      await screen.findByText(/Chuyển phòng: Từ Block A - A101 sang Block B - B105/)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/manager/)).toBeInTheDocument();
   });
 });

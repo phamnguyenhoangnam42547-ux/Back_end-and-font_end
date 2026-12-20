@@ -19,6 +19,8 @@ const describe = (item: ContractHistoryItem) => {
       return item.note ? `Chấm dứt. Lý do: ${item.note}` : "Chấm dứt";
     case "Expired":
       return "Hết hạn";
+    case "Transferred":
+      return item.note ? `Chuyển phòng: ${item.note}` : "Chuyển phòng";
   }
 };
 
@@ -42,7 +44,7 @@ export default function ContractHistory({ contract }: { contract: Contract }) {
     return () => {
       cancelled = true;
     };
-  }, [contract.id, contract.endDate, contract.status]);
+  }, [contract.id, contract.roomId, contract.endDate, contract.status]);
 
   return (
     <section className="ct-history">

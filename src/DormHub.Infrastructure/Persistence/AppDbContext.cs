@@ -34,9 +34,6 @@ public class AppDbContext : DbContext, IAppDbContext
     public DbSet<GateAccessCode> GateAccessCodes => Set<GateAccessCode>();
     public DbSet<GateAccessLog> GateLogs => Set<GateAccessLog>();
 
-    public void SetContractRoom(Contract contract, Guid targetRoomId) =>
-        Entry(contract).Property(c => c.RoomId).CurrentValue = targetRoomId;
-
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         var shouldInvalidateVacantCache = await RoomAndGateSyncHook.BeforeSaveAsync(

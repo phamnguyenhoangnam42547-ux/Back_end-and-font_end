@@ -120,20 +120,34 @@ public class RoomManagementTests
     }
 
     [Fact]
-    public async Task TransferRoom_MovesResidentAndUpdatesBothRoomsOccupancy()
+    public async Task TransferRoom_MovesResident_UpdatesContractPrice_AndRecordsHistory()
     {
         var f = new TestFixture();
-        var room1 = await f.AddRoomAsync(capacity: 2, number: "A101");
-        var room2 = await f.AddRoomAsync(capacity: 2, number: "A102");
+        var room1 = await f.AddRoomAsync(capacity: 2, price: 300_000m, number: "A101");
+        var room2 = await f.AddRoomAsync(capacity: 2, price: 420_000m, number: "A102");
         var student = await f.AddStudentAsync("SV001");
         var contract = await f.AssignAsync(student.Id, room1.Id);
+        var actorId = Guid.NewGuid();
 
-        var transferred = await f.Rooms.TransferRoomAsync(new TransferRoomRequest(contract.Id, room2.Id));
+        var transferred = await f.Rooms.TransferRoomAsync(
+            new TransferRoomRequest(contract.Id, room2.Id), actorId: actorId);
 
         Assert.Equal(room2.Id, transferred.RoomId);
         Assert.Equal("A102", transferred.RoomNumber);
         Assert.Equal(0, (await f.Rooms.GetAsync(room1.Id)).Occupied);
         Assert.Equal(1, (await f.Rooms.GetAsync(room2.Id)).Occupied);
+
+        // Contract price updates to target room's monthly price
+        var persistedContract = await f.Db.Contracts.SingleAsync(c => c.Id == contract.Id);
+        Assert.Equal(420_000m, persistedContract.MonthlyPrice);
+
+        // Contract history records the transfer with actor and room/price details
+        var transferHistory = await f.Db.ContractHistories
+            .SingleAsync(h => h.ContractId == contract.Id && h.Action == ContractAction.Transferred);
+        Assert.Equal(actorId, transferHistory.PerformedBy);
+        Assert.Contains("A101", transferHistory.Note);
+        Assert.Contains("A102", transferHistory.Note);
+        Assert.Contains("420", transferHistory.Note);
 
         var residents = await f.Rooms.ListResidentsAsync(room2.Id);
         var resident = Assert.Single(residents);

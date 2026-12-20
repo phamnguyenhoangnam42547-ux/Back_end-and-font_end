@@ -20,7 +20,6 @@ public interface IAppDbContext
     DbSet<GateAccessCode> GateAccessCodes { get; }
     DbSet<GateAccessLog> GateLogs { get; }
     DatabaseFacade Database { get; }
-    void SetContractRoom(Contract contract, Guid targetRoomId);
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }
 

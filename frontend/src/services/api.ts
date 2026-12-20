@@ -291,7 +291,7 @@ export const getContractDocument = async (id: string): Promise<ContractDocument>
 };
 
 export interface ContractHistoryItem {
-  action: "Created" | "Renewed" | "Terminated" | "Expired";
+  action: "Created" | "Renewed" | "Terminated" | "Expired" | "Transferred";
   oldEndDate: string | null;
   endDate: string;
   note: string | null;

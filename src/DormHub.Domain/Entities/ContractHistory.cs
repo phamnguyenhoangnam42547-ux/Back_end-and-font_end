@@ -27,13 +27,13 @@ public class ContractHistory
     private ContractHistory() { }
 
     public ContractHistory(Contract contract, ContractAction action, Guid? performedBy, DateTime occurredAtUtc,
-        DateOnly? oldEndDate = null)
+        DateOnly? oldEndDate = null, string? note = null)
     {
         ContractId = contract.Id;
         Action = action;
         OldEndDate = oldEndDate;
         EndDate = contract.EndDate;
-        Note = contract.TerminationReason;
+        Note = note ?? contract.TerminationReason;
         PerformedBy = performedBy;
         OccurredAtUtc = occurredAtUtc;
     }
