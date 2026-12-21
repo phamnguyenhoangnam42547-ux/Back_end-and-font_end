@@ -84,32 +84,24 @@ public class BillingService
     // ------------------------------------------------------------------
 
     /// <summary>
-    /// Prices the room's consumption for a month and shows what every resident would pay,
-    /// without saving anything.
+    /// Prices the room's consumption for a month and shows what every resident would pay
+    /// (utilities split evenly plus each resident's signed contract room fee), without saving anything.
     /// </summary>
     public async Task<BillPreviewDto> PreviewAsync(GenerateInvoicesRequest request, CancellationToken ct = default)
     {
         var bill = await ResolveAsync(request, forGeneration: false, ct);
         var electricTotal = BillingCalculator.ElectricityAmount(bill.Kwh);
         var waterTotal = BillingCalculator.WaterAmount(bill.M3);
-        var count = bill.ContractIds.Count;
+        var count = bill.Contracts.Count;
 
         var electricShare = Math.Round(electricTotal / count, 0);
         var waterShare = Math.Round(waterTotal / count, 0);
         var kwhShare = Math.Round(bill.Kwh / count, 2);
         var m3Share = Math.Round(bill.M3 / count, 2);
-        var roomFee = bill.Room.MonthlyPrice;
 
-        var contractIds = bill.ContractIds;
-        var residents = await _db.Contracts
-            .Where(c => contractIds.Contains(c.Id))
-            .OrderBy(c => c.Student!.StudentCode)
-            .Select(c => new { Code = c.Student!.StudentCode, Name = c.Student.FullName })
-            .ToListAsync(ct);
-
-        var shares = residents
-            .Select(r => new BillShareDto(r.Code, r.Name, kwhShare, m3Share, electricShare, waterShare, roomFee,
-                electricShare + waterShare + roomFee))
+        var shares = bill.Contracts
+            .Select(c => new BillShareDto(c.StudentCode, c.StudentName, kwhShare, m3Share, electricShare, waterShare,
+                c.MonthlyPrice, electricShare + waterShare + c.MonthlyPrice))
             .ToList();
 
         return new BillPreviewDto(bill.Room.Id, bill.Room.Building?.Name ?? string.Empty, bill.Room.Number,
@@ -120,7 +112,8 @@ public class BillingService
     /// <summary>
     /// Reads the room meters for a month, prices the whole room's consumption
     /// (progressive electricity tiers + water) and splits it equally among the residents
-    /// whose contracts overlap that month. One invoice per resident per month.
+    /// whose contracts overlap that month, charging each resident's contract room fee.
+    /// One invoice per resident per month.
     /// </summary>
     public async Task<List<InvoiceDto>> GenerateForRoomAsync(GenerateInvoicesRequest request, CancellationToken ct = default)
     {
@@ -128,14 +121,14 @@ public class BillingService
 
         var electricTotal = BillingCalculator.ElectricityAmount(bill.Kwh);
         var waterTotal = BillingCalculator.WaterAmount(bill.M3);
-        var count = bill.ContractIds.Count;
+        var count = bill.Contracts.Count;
         var due = _clock.Today.AddDays(PaymentGraceDays);
 
-        var invoices = bill.ContractIds.Select(contractId => Invoice.Create(
-            contractId, bill.Month, bill.Year,
+        var invoices = bill.Contracts.Select(c => Invoice.Create(
+            c.Id, bill.Month, bill.Year,
             Math.Round(bill.Kwh / count, 2), Math.Round(bill.M3 / count, 2),
             Math.Round(electricTotal / count, 0), Math.Round(waterTotal / count, 0),
-            bill.Room.MonthlyPrice, due)).ToList();
+            c.MonthlyPrice, due)).ToList();
 
         if (bill.Existing is null)
         {
@@ -203,7 +196,9 @@ public class BillingService
     // Helpers
     // ------------------------------------------------------------------
 
-    private sealed record RoomBill(Room Room, int Month, int Year, List<Guid> ContractIds, bool AlreadyInvoiced,
+    private sealed record ResidentContract(Guid Id, string StudentCode, string StudentName, decimal MonthlyPrice);
+
+    private sealed record RoomBill(Room Room, int Month, int Year, List<ResidentContract> Contracts, bool AlreadyInvoiced,
         UtilityReading? Existing, decimal PreviousElectric, decimal PreviousWater,
         decimal NewElectric, decimal NewWater)
     {
@@ -223,14 +218,16 @@ public class BillingService
         var firstDay = new DateOnly(request.Year, request.Month, 1);
         var lastDay = firstDay.AddMonths(1).AddDays(-1);
 
-        var contractIds = await _db.Contracts
+        var contracts = await _db.Contracts
             .Where(c => c.RoomId == room.Id && c.Status != ContractStatus.Terminated
                         && c.StartDate <= lastDay && c.EndDate >= firstDay)
-            .Select(c => c.Id)
+            .OrderBy(c => c.Student!.StudentCode)
+            .Select(c => new ResidentContract(c.Id, c.Student!.StudentCode, c.Student.FullName, c.MonthlyPrice))
             .ToListAsync(ct);
-        if (contractIds.Count == 0)
+        if (contracts.Count == 0)
             throw new BusinessRuleException("No resident lived in this room during the selected month.");
 
+        var contractIds = contracts.Select(c => c.Id).ToList();
         var invoiced = await _db.Invoices.AnyAsync(i => contractIds.Contains(i.ContractId)
                                                         && i.Month == request.Month && i.Year == request.Year, ct);
         if (invoiced && forGeneration)
@@ -245,7 +242,7 @@ public class BillingService
                 throw new BusinessRuleException(
                     "The submitted readings differ from the readings already recorded for this month.");
 
-            return new RoomBill(room, request.Month, request.Year, contractIds, invoiced, existing,
+            return new RoomBill(room, request.Month, request.Year, contracts, invoiced, existing,
                 existing.PreviousElectric, existing.PreviousWater, existing.ElectricReading, existing.WaterReading);
         }
 
@@ -258,7 +255,7 @@ public class BillingService
         if (newElectric < room.LastElectricReading || newWater < room.LastWaterReading)
             throw new BusinessRuleException("New meter readings cannot be lower than the previous readings.");
 
-        return new RoomBill(room, request.Month, request.Year, contractIds, invoiced, null,
+        return new RoomBill(room, request.Month, request.Year, contracts, invoiced, null,
             room.LastElectricReading, room.LastWaterReading, newElectric, newWater);
     }
 

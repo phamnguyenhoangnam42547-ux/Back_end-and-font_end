@@ -130,6 +130,55 @@ public class BillingServiceTests
         Assert.True(preview.AlreadyInvoiced);
     }
 
+    [Fact]
+    public async Task PreviewAndGenerate_UseContractMonthlyPrice_WhenRoomPriceChangesLater()
+    {
+        var room = await _f.AddRoomAsync(capacity: 2, price: 300_000m, number: "A201");
+        var s1 = await _f.AddStudentAsync("SV101");
+        await _f.AssignAsync(s1.Id, room.Id);
+
+        // Room price increases later; existing resident keeps signed price (300,000),
+        // new resident signs at the updated room price (380,000).
+        await _f.Rooms.UpdateAsync(room.Id, new UpdateRoomRequest(null, null, 380_000m));
+        var s2 = await _f.AddStudentAsync("SV102");
+        await _f.AssignAsync(s2.Id, room.Id);
+
+        // 100 kWh = 225,000 -> 112,500 each ; 4 m3 = 40,000 -> 20,000 each
+        var preview = await _f.Invoices.PreviewAsync(Request(room.Id, 100, 4));
+        Assert.Equal(2, preview.Shares.Count);
+        var share1 = preview.Shares.Single(s => s.StudentCode == "SV101");
+        var share2 = preview.Shares.Single(s => s.StudentCode == "SV102");
+        Assert.Equal(300_000m, share1.RoomFee);
+        Assert.Equal(432_500m, share1.TotalAmount);
+        Assert.Equal(380_000m, share2.RoomFee);
+        Assert.Equal(512_500m, share2.TotalAmount);
+
+        var invoices = await _f.Invoices.GenerateForRoomAsync(Request(room.Id, 100, 4));
+        var inv1 = invoices.Single(i => i.StudentCode == "SV101");
+        var inv2 = invoices.Single(i => i.StudentCode == "SV102");
+        Assert.Equal(300_000m, inv1.RoomFee);
+        Assert.Equal(432_500m, inv1.TotalAmount);
+        Assert.Equal(380_000m, inv2.RoomFee);
+        Assert.Equal(512_500m, inv2.TotalAmount);
+    }
+
+    [Fact]
+    public async Task Generate_AfterRoomTransfer_UsesUpdatedContractMonthlyPrice()
+    {
+        var room1 = await _f.AddRoomAsync(capacity: 2, price: 300_000m, number: "A202");
+        var room2 = await _f.AddRoomAsync(capacity: 2, price: 420_000m, number: "A203");
+        var student = await _f.AddStudentAsync("SV103");
+        var contract = await _f.AssignAsync(student.Id, room1.Id);
+
+        await _f.Rooms.TransferRoomAsync(new TransferRoomRequest(contract.Id, room2.Id));
+
+        // 50 kWh = 100,000 ; 2 m3 = 20,000 ; transferred contract fee = 420,000 -> 540,000
+        var invoices = await _f.Invoices.GenerateForRoomAsync(Request(room2.Id, 50, 2));
+        var only = Assert.Single(invoices);
+        Assert.Equal(420_000m, only.RoomFee);
+        Assert.Equal(540_000m, only.TotalAmount);
+    }
+
     // ---- meter readings ----
 
     [Fact]

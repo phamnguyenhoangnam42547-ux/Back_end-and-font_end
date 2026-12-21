@@ -268,4 +268,55 @@ public class BillingIntegrationTests
         using var dupGenReq = Authed(HttpMethod.Post, "/api/invoices/generate", managerToken, validPayload);
         Assert.Equal(HttpStatusCode.Conflict, (await client.SendAsync(dupGenReq)).StatusCode);
     }
+
+    [Fact]
+    public async Task PreviewAndGenerateInvoices_ViaApi_UseContractPriceNotLaterRoomPriceChanges()
+    {
+        using var factory = new DormHubApiFactory();
+        using var client = factory.CreateClient();
+
+        var adminToken = await LoginAsync(client, "admin", DbSeeder.AdminPassword);
+        var managerToken = await LoginAsync(client, "manager", DbSeeder.ManagerPassword);
+        var room = await CreateRoomWithResidentsAsync(client, adminToken, managerToken,
+            "INT-PRICE", 300_000m, "INT005");
+
+        // Admin raises the room's monthly price; INT005 keeps 300,000 in their contract,
+        // while INT006 signs a new contract at 400,000.
+        using var patchReq = Authed(HttpMethod.Patch, $"/api/rooms/{room.Id}", adminToken,
+            new UpdateRoomRequest(null, null, 400_000m));
+        var patchRes = await client.SendAsync(patchReq);
+        Assert.Equal(HttpStatusCode.OK, patchRes.StatusCode);
+
+        using var s2Req = Authed(HttpMethod.Post, "/api/students", managerToken,
+            new CreateStudentRequest("INT006", "Student INT006", null, null, DbSeeder.StudentPassword));
+        var s2Res = await client.SendAsync(s2Req);
+        s2Res.EnsureSuccessStatusCode();
+        var s2 = await s2Res.Content.ReadFromJsonAsync<StudentDto>(JsonOptions);
+
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+        using var c2Req = Authed(HttpMethod.Post, "/api/contracts", managerToken,
+            new CreateContractRequest(s2!.Id, room.Id, today.AddDays(-1), today.AddMonths(3)));
+        var c2Res = await client.SendAsync(c2Req);
+        c2Res.EnsureSuccessStatusCode();
+
+        // 100 kWh = 225,000 (112,500 each) ; 2 m3 = 20,000 (10,000 each)
+        var reqPayload = new GenerateInvoicesRequest(room.Id, today.Month, today.Year, 100m, 2m);
+        using var previewReq = Authed(HttpMethod.Post, "/api/invoices/preview", managerToken, reqPayload);
+        var previewRes = await client.SendAsync(previewReq);
+        Assert.Equal(HttpStatusCode.OK, previewRes.StatusCode);
+        var preview = await previewRes.Content.ReadFromJsonAsync<BillPreviewDto>(JsonOptions);
+        Assert.NotNull(preview);
+        Assert.Equal(300_000m, preview!.Shares.Single(s => s.StudentCode == "INT005").RoomFee);
+        Assert.Equal(400_000m, preview.Shares.Single(s => s.StudentCode == "INT006").RoomFee);
+
+        using var genReq = Authed(HttpMethod.Post, "/api/invoices/generate", managerToken, reqPayload);
+        var genRes = await client.SendAsync(genReq);
+        Assert.Equal(HttpStatusCode.OK, genRes.StatusCode);
+        var invoices = await genRes.Content.ReadFromJsonAsync<List<InvoiceDto>>(JsonOptions);
+        Assert.NotNull(invoices);
+        var inv1 = invoices!.Single(i => i.StudentCode == "INT005");
+        var inv2 = invoices.Single(i => i.StudentCode == "INT006");
+        Assert.Equal((300_000m, 422_500m), (inv1.RoomFee, inv1.TotalAmount));
+        Assert.Equal((400_000m, 522_500m), (inv2.RoomFee, inv2.TotalAmount));
+    }
 }
