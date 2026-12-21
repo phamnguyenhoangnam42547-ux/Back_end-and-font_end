@@ -179,6 +179,47 @@ public class BillingServiceTests
         Assert.Equal(540_000m, only.TotalAmount);
     }
 
+    [Fact]
+    public async Task GenerateAndPreview_SkipResidentAlreadyInvoicedInPreviousRoom()
+    {
+        var room1 = await _f.AddRoomAsync(capacity: 2, price: 300_000m, number: "A101");
+        var room2 = await _f.AddRoomAsync(capacity: 3, price: 350_000m, number: "A102");
+        var lan = await _f.AddStudentAsync("SV201");
+        var hoa = await _f.AddStudentAsync("SV202");
+        var minh = await _f.AddStudentAsync("SV203");
+
+        var lanContract = await _f.AssignAsync(lan.Id, room1.Id);
+        await _f.AssignAsync(hoa.Id, room2.Id);
+        await _f.AssignAsync(minh.Id, room2.Id);
+
+        // Lan is billed for the current month in A101, then transfers to A102.
+        await _f.Invoices.GenerateForRoomAsync(Request(room1.Id, 100, 4));
+        await _f.Rooms.TransferRoomAsync(new TransferRoomRequest(lanContract.Id, room2.Id));
+
+        // Generating A102 for the same month skips Lan and splits 120 kWh (285,000) + 6 m3 (60,000)
+        // between Hoa and Minh only.
+        var preview = await _f.Invoices.PreviewAsync(Request(room2.Id, 120, 6));
+        Assert.False(preview.AlreadyInvoiced);
+        Assert.Equal(2, preview.ResidentCount);
+        Assert.Equal(new[] { "SV202", "SV203" }, preview.Shares.Select(s => s.StudentCode));
+        Assert.All(preview.Shares, s =>
+        {
+            Assert.Equal(142_500m, s.ElectricAmount);
+            Assert.Equal(30_000m, s.WaterAmount);
+            Assert.Equal(350_000m, s.RoomFee);
+            Assert.Equal(522_500m, s.TotalAmount);
+        });
+
+        var created = await _f.Invoices.GenerateForRoomAsync(Request(room2.Id, 120, 6));
+        Assert.Equal(new[] { "SV202", "SV203" }, created.Select(i => i.StudentCode));
+        Assert.All(created, i => Assert.Equal(522_500m, i.TotalAmount));
+
+        // Lan keeps only her original invoice from A101; a second run for A102 is rejected.
+        Assert.Single(await _f.Invoices.ListAsync(null, null, null, lan.Id));
+        await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            _f.Invoices.GenerateForRoomAsync(Request(room2.Id, 120, 6)));
+    }
+
     // ---- meter readings ----
 
     [Fact]

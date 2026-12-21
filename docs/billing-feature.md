@@ -7,7 +7,7 @@ Phần việc của Thành viên 2 (Kiên). Nhánh: `feature/invoice`.
 | Chức năng | Backend | Giao diện |
 |-----------|---------|-----------|
 | Chỉ số điện, nước theo phòng và tháng | `UtilityReading`, `BillingService.RecordReadingAsync`, `ReadingsController` | `ReadingsPage` (menu **Điện nước**) |
-| Tính tiền điện bậc thang + nước, chia theo số sinh viên đang ở; tiền phòng lấy theo giá ghi trên hợp đồng | `BillingCalculator`, `BillingService.PreviewAsync / GenerateForRoomAsync` | `ReadingsPage` (nút *Tính thử*, *Tạo hóa đơn*) |
+| Tính tiền điện bậc thang + nước, chia theo số sinh viên đang ở chưa có hóa đơn trong tháng (bỏ qua người đã có hóa đơn từ phòng trước); tiền phòng lấy theo giá ghi trên hợp đồng | `BillingCalculator`, `BillingService.PreviewAsync / GenerateForRoomAsync` | `ReadingsPage` (nút *Tính thử*, *Tạo hóa đơn*) |
 | Hóa đơn: danh sách, lọc, chi tiết | `BillingService.ListAsync / GetAsync`, `InvoicesController` | `InvoicesPage`, `InvoiceDetail` |
 | Thanh toán giả lập (thu ngân đánh dấu đã thu) | `BillingService.PayAsync` | `InvoiceDetail` (*Thu tiền* -> *Xác nhận thanh toán*) |
 | Hóa đơn của sinh viên | `GET /api/me/invoices` | `MyInvoicesPage` (sinh viên chỉ thấy trang này) |

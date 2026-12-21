@@ -112,8 +112,8 @@ public class BillingService
     /// <summary>
     /// Reads the room meters for a month, prices the whole room's consumption
     /// (progressive electricity tiers + water) and splits it equally among the residents
-    /// whose contracts overlap that month, charging each resident's contract room fee.
-    /// One invoice per resident per month.
+    /// whose contracts overlap that month and do not yet have an invoice for the month,
+    /// charging each resident's contract room fee. One invoice per resident per month.
     /// </summary>
     public async Task<List<InvoiceDto>> GenerateForRoomAsync(GenerateInvoicesRequest request, CancellationToken ct = default)
     {
@@ -228,10 +228,20 @@ public class BillingService
             throw new BusinessRuleException("No resident lived in this room during the selected month.");
 
         var contractIds = contracts.Select(c => c.Id).ToList();
-        var invoiced = await _db.Invoices.AnyAsync(i => contractIds.Contains(i.ContractId)
-                                                        && i.Month == request.Month && i.Year == request.Year, ct);
-        if (invoiced && forGeneration)
+        var invoicedIds = await _db.Invoices
+            .Where(i => contractIds.Contains(i.ContractId)
+                        && i.Month == request.Month && i.Year == request.Year)
+            .Select(i => i.ContractId)
+            .ToListAsync(ct);
+
+        // Residents who already have an invoice for this month (for instance from an earlier room
+        // before transferring) are skipped so remaining residents can still be billed.
+        var uninvoiced = contracts.Where(c => !invoicedIds.Contains(c.Id)).ToList();
+        var alreadyInvoiced = uninvoiced.Count == 0;
+        if (alreadyInvoiced && forGeneration)
             throw new BusinessRuleException($"Invoices for room {room.Number} in {request.Month}/{request.Year} already exist.");
+
+        var billContracts = alreadyInvoiced ? contracts : uninvoiced;
 
         var existing = await _db.UtilityReadings.FirstOrDefaultAsync(
             u => u.RoomId == room.Id && u.Month == request.Month && u.Year == request.Year, ct);
@@ -242,7 +252,7 @@ public class BillingService
                 throw new BusinessRuleException(
                     "The submitted readings differ from the readings already recorded for this month.");
 
-            return new RoomBill(room, request.Month, request.Year, contracts, invoiced, existing,
+            return new RoomBill(room, request.Month, request.Year, billContracts, alreadyInvoiced, existing,
                 existing.PreviousElectric, existing.PreviousWater, existing.ElectricReading, existing.WaterReading);
         }
 
@@ -255,7 +265,7 @@ public class BillingService
         if (newElectric < room.LastElectricReading || newWater < room.LastWaterReading)
             throw new BusinessRuleException("New meter readings cannot be lower than the previous readings.");
 
-        return new RoomBill(room, request.Month, request.Year, contracts, invoiced, null,
+        return new RoomBill(room, request.Month, request.Year, billContracts, alreadyInvoiced, null,
             room.LastElectricReading, room.LastWaterReading, newElectric, newWater);
     }
 
