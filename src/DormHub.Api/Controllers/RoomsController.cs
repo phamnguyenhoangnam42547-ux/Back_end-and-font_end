@@ -1,3 +1,4 @@
+using DormHub.Api.Infrastructure;
 using DormHub.Application.Dtos;
 using DormHub.Application.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -22,6 +23,11 @@ public class RoomsController : ControllerBase
     public async Task<ActionResult<BuildingDto>> CreateBuilding(CreateBuildingRequest request, CancellationToken ct) =>
         Ok(await _rooms.CreateBuildingAsync(request, ct));
 
+    [HttpPut("buildings/{id:guid}")]
+    [Authorize(Roles = "Admin")]
+    public async Task<ActionResult<BuildingDto>> UpdateBuilding(Guid id, UpdateBuildingRequest request, CancellationToken ct) =>
+        Ok(await _rooms.UpdateBuildingAsync(id, request, ct));
+
     /// <summary>List rooms with live occupancy; set onlyWithVacancy=true to see rooms that can still take residents.</summary>
     [HttpGet("rooms")]
     public async Task<ActionResult<List<RoomDto>>> List([FromQuery] bool onlyWithVacancy, [FromQuery] Guid? buildingId,
@@ -43,4 +49,14 @@ public class RoomsController : ControllerBase
     [Authorize(Roles = "Admin")]
     public async Task<ActionResult<RoomDto>> Update(Guid id, UpdateRoomRequest request, CancellationToken ct) =>
         Ok(await _rooms.UpdateAsync(id, request, ct));
+
+    /// <summary>List students currently residing in a room.</summary>
+    [HttpGet("rooms/{id:guid}/residents")]
+    public async Task<ActionResult<List<RoomResidentDto>>> Residents(Guid id, CancellationToken ct) =>
+        Ok(await _rooms.ListResidentsAsync(id, ct));
+
+    /// <summary>Transfer a student with an active contract to another available room.</summary>
+    [HttpPost("rooms/transfer")]
+    public async Task<ActionResult<ContractDto>> Transfer(TransferRoomRequest request, CancellationToken ct) =>
+        Ok(await _rooms.TransferRoomAsync(request, ct, User.UserId()));
 }

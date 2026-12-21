@@ -1,5 +1,6 @@
 using DormHub.Application.Abstractions;
 using DormHub.Application.Services;
+using DormHub.Infrastructure.Caching;
 using DormHub.Infrastructure.Persistence;
 using DormHub.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
@@ -18,6 +19,21 @@ public static class DependencyInjection
         services.AddDbContext<AppDbContext>(o => o.UseNpgsql(connectionString));
         services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<AppDbContext>());
 
+        var redisConnection = config["Redis:ConnectionString"] ?? config.GetConnectionString("Redis");
+        if (!string.IsNullOrWhiteSpace(redisConnection))
+        {
+            services.AddStackExchangeRedisCache(o =>
+            {
+                o.Configuration = redisConnection;
+                o.InstanceName = "dormhub:";
+            });
+        }
+        else
+        {
+            services.AddDistributedMemoryCache();
+        }
+        services.AddSingleton<IVacantRoomCache, VacantRoomCache>();
+
         services.Configure<JwtOptions>(config.GetSection("Jwt"));
         services.Configure<QrOptions>(config.GetSection("Qr"));
 
@@ -30,8 +46,10 @@ public static class DependencyInjection
         services.AddScoped<AuthService>();
         services.AddScoped<StudentService>();
         services.AddScoped<RoomService>();
+        services.AddScoped<ApplicationService>();
         services.AddScoped<ContractService>();
-        services.AddScoped<InvoiceService>();
+        services.AddScoped<BillingService>();
+        services.AddScoped<DashboardService>();
         services.AddScoped<GateService>();
         return services;
     }

@@ -1,0 +1,11 @@
+/* Lý do từ chối có thể dài tới 300 ký tự: cho xuống dòng thay vì kéo rộng bảng. */
+.app-reason {
+  max-width: 220px;
+  margin-top: 4px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.app-review-form {
+  margin-top: 16px;
+}

@@ -53,6 +53,12 @@ public static class ClaimsExtensions
     /// <summary>Student id of the caller when the caller is a student; null for staff.</summary>
     public static Guid? StudentId(this ClaimsPrincipal user) =>
         Guid.TryParse(user.FindFirstValue("studentId"), out var id) ? id : null;
+
+    /// <summary>Account id of the caller.</summary>
+    public static Guid UserId(this ClaimsPrincipal user) =>
+        Guid.TryParse(user.FindFirstValue("sub"), out var id)
+            ? id
+            : throw new AuthenticationFailedException("The access token has no account id.");
 }
 
 /// <summary>Marks contracts past their end date as Expired once an hour.</summary>

@@ -68,7 +68,7 @@ public class ContractTests
     private static readonly DateOnly Today = new(2026, 11, 14);
 
     private static Contract NewContract(int months = 6) =>
-        Contract.Create(Guid.NewGuid(), Guid.NewGuid(), Today, Today.AddMonths(months), Today);
+        Contract.Create(Guid.NewGuid(), Guid.NewGuid(), Today, Today.AddMonths(months), Today, "HD-2026-0001", 300_000m);
 
     [Fact]
     public void Create_ValidDates_IsActive()
@@ -84,9 +84,9 @@ public class ContractTests
     public void Create_InvalidDates_Throws()
     {
         var g = Guid.NewGuid();
-        Assert.Throws<BusinessRuleException>(() => Contract.Create(g, g, Today, Today, Today));
-        Assert.Throws<BusinessRuleException>(() => Contract.Create(g, g, Today, Today.AddDays(10), Today));
-        Assert.Throws<BusinessRuleException>(() => Contract.Create(g, g, Today.AddMonths(-6), Today.AddMonths(-3), Today));
+        Assert.Throws<BusinessRuleException>(() => Contract.Create(g, g, Today, Today, Today, "HD-2026-0001", 300_000m));
+        Assert.Throws<BusinessRuleException>(() => Contract.Create(g, g, Today, Today.AddDays(10), Today, "HD-2026-0001", 300_000m));
+        Assert.Throws<BusinessRuleException>(() => Contract.Create(g, g, Today.AddMonths(-6), Today.AddMonths(-3), Today, "HD-2026-0001", 300_000m));
     }
 
     [Fact]
@@ -105,9 +105,41 @@ public class ContractTests
     {
         var c = NewContract();
         var newEnd = c.EndDate.AddMonths(3);
-        c.Renew(newEnd);
+        c.Renew(newEnd, Today);
         Assert.Equal(newEnd, c.EndDate);
-        Assert.Throws<BusinessRuleException>(() => c.Renew(newEnd));
+        Assert.Throws<BusinessRuleException>(() => c.Renew(newEnd, Today));
+    }
+
+    [Fact]
+    public void Renew_OnLastDay_IsAllowed_ButNotAfterTheContractEnded()
+    {
+        var onTime = NewContract();
+        onTime.Renew(onTime.EndDate.AddMonths(3), today: onTime.EndDate);
+
+        var late = NewContract();
+        var ex = Assert.Throws<BusinessRuleException>(
+            () => late.Renew(late.EndDate.AddMonths(3), today: late.EndDate.AddDays(1)));
+        Assert.Contains("already ended", ex.Message);
+    }
+
+    [Fact]
+    public void FormatNumber_And_WholeMonths_MatchThePaperContract()
+    {
+        Assert.Equal("HD-2026-0007", Contract.FormatNumber(2026, 7));
+        Assert.Equal(5, Contract.WholeMonths(new DateOnly(2027, 1, 4), new DateOnly(2027, 6, 4)));
+        Assert.Equal(10, Contract.WholeMonths(new DateOnly(2026, 8, 31), new DateOnly(2027, 6, 30)));
+        Assert.Null(Contract.WholeMonths(new DateOnly(2027, 1, 4), new DateOnly(2027, 6, 5)));
+    }
+
+    [Fact]
+    public void Terminate_KeepsTrimmedReason_AndRejectsTooShortOne()
+    {
+        var c = NewContract();
+        Assert.Throws<BusinessRuleException>(() => c.Terminate(Today, " no "));
+        Assert.Equal(ContractStatus.Active, c.Status);
+
+        c.Terminate(Today, "  Moved out  ");
+        Assert.Equal("Moved out", c.TerminationReason);
     }
 
     [Fact]
@@ -115,7 +147,7 @@ public class ContractTests
     {
         var c = NewContract();
         c.Terminate(Today);
-        Assert.Throws<BusinessRuleException>(() => c.Renew(Today.AddYears(1)));
+        Assert.Throws<BusinessRuleException>(() => c.Renew(Today.AddYears(1), Today));
     }
 
     [Fact]

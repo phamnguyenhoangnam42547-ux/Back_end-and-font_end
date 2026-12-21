@@ -7,15 +7,42 @@ namespace DormHub.Infrastructure.Persistence;
 
 public class AppDbContext : DbContext, IAppDbContext
 {
-    public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
+    private readonly IClock? _clock;
+    private readonly IQrTokenService? _qr;
+    private readonly IVacantRoomCache? _vacantRoomCache;
+
+    public AppDbContext(
+        DbContextOptions<AppDbContext> options,
+        IClock? clock = null,
+        IQrTokenService? qr = null,
+        IVacantRoomCache? vacantRoomCache = null) : base(options)
+    {
+        _clock = clock;
+        _qr = qr;
+        _vacantRoomCache = vacantRoomCache;
+    }
 
     public DbSet<Building> Buildings => Set<Building>();
     public DbSet<Room> Rooms => Set<Room>();
     public DbSet<Student> Students => Set<Student>();
+    public DbSet<DormApplication> Applications => Set<DormApplication>();
     public DbSet<Contract> Contracts => Set<Contract>();
+    public DbSet<ContractHistory> ContractHistories => Set<ContractHistory>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
+    public DbSet<UtilityReading> UtilityReadings => Set<UtilityReading>();
     public DbSet<AppUser> Users => Set<AppUser>();
+    public DbSet<GateAccessCode> GateAccessCodes => Set<GateAccessCode>();
     public DbSet<GateAccessLog> GateLogs => Set<GateAccessLog>();
+
+    public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        var shouldInvalidateVacantCache = await RoomAndGateSyncHook.BeforeSaveAsync(
+            this, _clock, _qr, cancellationToken);
+        var saved = await base.SaveChangesAsync(cancellationToken);
+        if (shouldInvalidateVacantCache && _vacantRoomCache is not null)
+            await _vacantRoomCache.InvalidateAsync(cancellationToken);
+        return saved;
+    }
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -52,16 +79,43 @@ public class AppDbContext : DbContext, IAppDbContext
             e.HasIndex(x => x.StudentCode).IsUnique();
         });
 
+        b.Entity<DormApplication>(e =>
+        {
+            e.ToTable("dorm_applications");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.PreferredRoomType).HasMaxLength(DormApplication.MaxRoomTypeLength);
+            e.Property(x => x.Note).HasMaxLength(DormApplication.MaxNoteLength);
+            e.Property(x => x.RejectReason).HasMaxLength(DormApplication.MaxRejectReasonLength);
+            // Concurrency token: two people cannot both process the same pending application.
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20).IsConcurrencyToken();
+            e.HasOne(x => x.Student).WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
+            // Database-level guard: at most one Pending application per student.
+            e.HasIndex(x => x.StudentId).IsUnique().HasFilter("\"Status\" = 'Pending'");
+        });
+
         b.Entity<Contract>(e =>
         {
             e.ToTable("contracts");
             e.HasKey(x => x.Id);
+            e.Property(x => x.ContractNumber).HasMaxLength(20);
+            e.HasIndex(x => x.ContractNumber).IsUnique();
+            e.Property(x => x.MonthlyPrice).HasPrecision(18, 0);
+            e.Property(x => x.TerminationReason).HasMaxLength(Contract.MaxTerminationReasonLength);
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
             e.HasOne(x => x.Student).WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Room).WithMany().HasForeignKey(x => x.RoomId).OnDelete(DeleteBehavior.Restrict);
             // Database-level guard: at most one Active contract per student.
             e.HasIndex(x => x.StudentId).IsUnique().HasFilter("\"Status\" = 'Active'");
             e.HasIndex(x => x.RoomId);
+        });
+
+        b.Entity<ContractHistory>(e =>
+        {
+            e.ToTable("contract_histories");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Action).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Note).HasMaxLength(Contract.MaxTerminationReasonLength);
+            e.HasOne(x => x.Contract).WithMany().HasForeignKey(x => x.ContractId).OnDelete(DeleteBehavior.Restrict);
         });
 
         b.Entity<Invoice>(e =>
@@ -79,6 +133,21 @@ public class AppDbContext : DbContext, IAppDbContext
             e.HasIndex(x => new { x.ContractId, x.Month, x.Year }).IsUnique();
         });
 
+        b.Entity<UtilityReading>(e =>
+        {
+            e.ToTable("utility_readings");
+            e.HasKey(x => x.Id);
+            e.Ignore(x => x.ElectricUsage);
+            e.Ignore(x => x.WaterUsage);
+            e.Property(x => x.PreviousElectric).HasPrecision(18, 2);
+            e.Property(x => x.PreviousWater).HasPrecision(18, 2);
+            e.Property(x => x.ElectricReading).HasPrecision(18, 2);
+            e.Property(x => x.WaterReading).HasPrecision(18, 2);
+            e.HasOne(x => x.Room).WithMany().HasForeignKey(x => x.RoomId).OnDelete(DeleteBehavior.Restrict);
+            // One reading per room per month.
+            e.HasIndex(x => new { x.RoomId, x.Month, x.Year }).IsUnique();
+        });
+
         b.Entity<AppUser>(e =>
         {
             e.ToTable("users");
@@ -87,6 +156,15 @@ public class AppDbContext : DbContext, IAppDbContext
             e.Property(x => x.PasswordHash).HasMaxLength(100).IsRequired();
             e.Property(x => x.Role).HasConversion<string>().HasMaxLength(20);
             e.HasIndex(x => x.Username).IsUnique();
+        });
+
+        b.Entity<GateAccessCode>(e =>
+        {
+            e.ToTable("gate_access_codes");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Token).HasMaxLength(500).IsRequired();
+            e.HasOne(x => x.Contract).WithMany().HasForeignKey(x => x.ContractId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => x.ContractId).IsUnique();
         });
 
         b.Entity<GateAccessLog>(e =>

@@ -1,6 +1,7 @@
 using DormHub.Application.Dtos;
 using DormHub.Domain;
 using DormHub.Domain.Common;
+using DormHub.Domain.Entities;
 using DormHub.Infrastructure.Persistence;
 
 namespace DormHub.Tests;
@@ -85,6 +86,89 @@ public class ContractServiceTests
     }
 
     [Fact]
+    public async Task Create_NumbersContractsInOrder_AndKeepsPriceOfSigningDay()
+    {
+        var room = await _f.AddRoomAsync(2, price: 320_000m);
+        var first = await _f.AssignAsync((await _f.AddStudentAsync("SV001")).Id, room.Id);
+        var second = await _f.AssignAsync((await _f.AddStudentAsync("SV002")).Id, room.Id);
+
+        Assert.Equal(("HD-2026-0001", "HD-2026-0002"), (first.ContractNumber, second.ContractNumber));
+        var document = await _f.Contracts.GetDocumentAsync(second.Id, null);
+        Assert.Equal((320_000m, 6, _f.Today), (document.MonthlyPrice, document.DurationMonths, document.SignedOn));
+        await Assert.ThrowsAsync<ForbiddenException>(() => _f.Contracts.GetDocumentAsync(second.Id, first.StudentId));
+    }
+
+    [Fact]
+    public async Task Terminate_WithUnpaidInvoice_IsRejectedUntilPaid()
+    {
+        var room = await _f.AddRoomAsync();
+        var student = await _f.AddStudentAsync("SV001");
+        var contract = await _f.AssignAsync(student.Id, room.Id);
+        var invoice = Invoice.Create(contract.Id, 10, 2026, 10, 1, 20_000, 10_000, 300_000, _f.Today);
+        _f.Db.Invoices.Add(invoice);
+        await _f.Db.SaveChangesAsync();
+
+        var ex = await Assert.ThrowsAsync<BusinessRuleException>(() => _f.Contracts.TerminateAsync(contract.Id));
+        Assert.Contains("unpaid", ex.Message);
+        Assert.Equal(ContractStatus.Active, (await _f.Contracts.GetAsync(contract.Id)).Status);
+
+        invoice.MarkPaid(_f.Clock.UtcNow);
+        await _f.Db.SaveChangesAsync();
+        var terminated = await _f.Contracts.TerminateAsync(contract.Id, "Moved out");
+        Assert.Equal(ContractStatus.Terminated, terminated.Status);
+        Assert.Equal("Moved out", terminated.TerminationReason);
+        Assert.Equal(0, (await _f.Rooms.GetAsync(room.Id)).Occupied);
+    }
+
+    [Fact]
+    public async Task Terminate_OtherStudentsDebt_DoesNotBlock()
+    {
+        var room = await _f.AddRoomAsync(2);
+        var payer = await _f.AssignAsync((await _f.AddStudentAsync("SV001")).Id, room.Id);
+        var debtor = await _f.AssignAsync((await _f.AddStudentAsync("SV002")).Id, room.Id);
+        _f.Db.Invoices.Add(Invoice.Create(debtor.Id, 10, 2026, 10, 1, 20_000, 10_000, 300_000, _f.Today));
+        await _f.Db.SaveChangesAsync();
+
+        Assert.Equal(ContractStatus.Terminated, (await _f.Contracts.TerminateAsync(payer.Id)).Status);
+    }
+
+    [Fact]
+    public async Task Renew_AfterEndDate_IsRejectedEvenBeforeTheExpiryJobRuns()
+    {
+        var room = await _f.AddRoomAsync();
+        var contract = await _f.AssignAsync((await _f.AddStudentAsync("SV001")).Id, room.Id, 2);
+        _f.Clock.UtcNow = _f.Clock.UtcNow.AddMonths(3);
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            _f.Contracts.RenewAsync(contract.Id, new RenewContractRequest(contract.EndDate.AddMonths(6))));
+    }
+
+    [Fact]
+    public async Task History_RecordsWhoDidWhat_NewestFirst_AndSkipsRefusedActions()
+    {
+        var manager = new AppUser("manager", "hash", UserRole.Manager);
+        _f.Db.Users.Add(manager);
+        var room = await _f.AddRoomAsync();
+        var contract = await _f.AssignAsync((await _f.AddStudentAsync("SV001")).Id, room.Id, 12);
+        var newEnd = contract.EndDate.AddYears(1);
+
+        _f.Clock.UtcNow = _f.Clock.UtcNow.AddDays(1);
+        await _f.Contracts.RenewAsync(contract.Id, new RenewContractRequest(newEnd), actorId: manager.Id);
+        await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            _f.Contracts.RenewAsync(contract.Id, new RenewContractRequest(newEnd), actorId: manager.Id));
+        _f.Clock.UtcNow = _f.Clock.UtcNow.AddDays(1);
+        await _f.Contracts.TerminateAsync(contract.Id, "Moved out", actorId: manager.Id);
+
+        var history = await _f.Contracts.GetHistoryAsync(contract.Id);
+        Assert.Equal(new[] { ContractAction.Terminated, ContractAction.Renewed, ContractAction.Created },
+            history.Select(h => h.Action));
+        Assert.Equal(("Moved out", "manager"), (history[0].Note, history[0].PerformedBy));
+        Assert.Equal(((DateOnly?)contract.EndDate, newEnd), (history[1].OldEndDate, history[1].EndDate));
+        Assert.Null(history[2].PerformedBy);
+        await Assert.ThrowsAsync<NotFoundException>(() => _f.Contracts.GetHistoryAsync(Guid.NewGuid()));
+    }
+
+    [Fact]
     public async Task List_FiltersByStatusAndStudent()
     {
         var room = await _f.AddRoomAsync(2);
@@ -104,13 +188,14 @@ public class ContractServiceTests
     {
         var room = await _f.AddRoomAsync(1);
         var student = await _f.AddStudentAsync("SV001");
-        await _f.AssignAsync(student.Id, room.Id, 2);
+        var contract = await _f.AssignAsync(student.Id, room.Id, 2);
 
         _f.Clock.UtcNow = _f.Clock.UtcNow.AddMonths(3);
 
         Assert.Equal(1, await _f.Contracts.ExpireOverdueAsync());
         Assert.Equal(0, (await _f.Rooms.GetAsync(room.Id)).Occupied);
         Assert.Equal(0, await _f.Contracts.ExpireOverdueAsync());
+        Assert.Equal(ContractAction.Expired, (await _f.Contracts.GetHistoryAsync(contract.Id))[0].Action);
     }
 
     [Fact]

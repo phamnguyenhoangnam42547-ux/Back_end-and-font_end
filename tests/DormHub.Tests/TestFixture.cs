@@ -5,6 +5,7 @@ using DormHub.Domain.Entities;
 using DormHub.Infrastructure.Persistence;
 using DormHub.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace DormHub.Tests;
@@ -32,8 +33,10 @@ public class TestFixture
     public AuthService Auth { get; }
     public StudentService Students { get; }
     public RoomService Rooms { get; }
+    public ApplicationService Applications { get; }
     public ContractService Contracts { get; }
-    public InvoiceService Invoices { get; }
+    public BillingService Invoices { get; }
+    public DashboardService Dashboard { get; }
     public GateService Gate { get; }
 
     public TestFixture()
@@ -51,7 +54,9 @@ public class TestFixture
         Students = new StudentService(Db, Hasher);
         Rooms = new RoomService(Db, Clock);
         Contracts = new ContractService(Db, Clock, Qr, new FakeQrRenderer());
-        Invoices = new InvoiceService(Db, Clock);
+        Applications = new ApplicationService(Db, Clock, Contracts, NullLogger<ApplicationService>.Instance);
+        Invoices = new BillingService(Db, Clock, NullLogger<BillingService>.Instance);
+        Dashboard = new DashboardService(Db, Clock);
         Gate = new GateService(Db, Clock, Qr);
     }
 

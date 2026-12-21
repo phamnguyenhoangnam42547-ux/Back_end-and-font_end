@@ -1,9 +1,10 @@
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   LayoutDashboard, Building2, Users, FileText, Receipt,
-  DoorOpen, LogOut, Menu, X, RefreshCw, Search,
-  BedDouble, UserRound, FileCheck, Wallet
+  DoorOpen, LogOut, Menu, X, RefreshCw, QrCode, Landmark,
+  BedDouble, ClipboardList, UserRound, FileCheck, Wallet, Zap, ChartColumn
 } from "lucide-react";
 
 import {
@@ -14,34 +15,63 @@ import {
   getContracts,
   getContract,
   getInvoices,
-  createContract,
-  renewContract,
-  terminateContract,
   type LoginResponse,
   type Room,
   type Student,
   type Contract,
-  type Invoice,
-  type CreateContractRequest,
-  type RenewContractRequest
+  type Invoice
 } from "./services/api";
+
+import InvoicesPage from "./features/billing/InvoicesPage";
+import MyInvoicesPage from "./features/billing/MyInvoicesPage";
+import ReadingsPage from "./features/billing/ReadingsPage";
+import DashboardPage from "./features/billing/DashboardPage";
+import GateLogsPage from "./features/billing/GateLogsPage";
+import BuildingsPage from "./features/rooms/BuildingsPage";
+import RoomsPage from "./features/rooms/RoomsPage";
+import StudentsPage from "./features/students/StudentsPage";
+import MyQrPage from "./features/gate/MyQrPage";
+import GateScannerPanel from "./features/gate/GateScannerPage";
+
+import ApplicationsPage from "./features/applications/ApplicationsPage";
+import MyApplicationsPage from "./features/applications/MyApplicationsPage";
+import ContractActions from "./features/contracts/ContractActions";
+import ContractHistory from "./features/contracts/ContractHistory";
+import ContractDocumentView from "./features/contracts/ContractDocumentView";
+import MyContractsPage from "./features/contracts/MyContractsPage";
 
 import "./App.css";
 
 type Page =
   | "overview"
+  | "buildings"
   | "rooms"
   | "students"
+  | "applications"
+  | "my-applications"
   | "contracts"
+  | "my-contracts"
   | "invoices"
+  | "readings"
+  | "dashboard"
+  | "my-invoices"
+  | "my-qr"
   | "gate";
 
 const menuItems = [
   { id: "overview", label: "Tổng quan", icon: LayoutDashboard },
+  { id: "buildings", label: "Tòa nhà", icon: Landmark },
   { id: "rooms", label: "Quản lý phòng", icon: Building2 },
   { id: "students", label: "Sinh viên", icon: Users },
+  { id: "applications", label: "Đơn đăng ký", icon: ClipboardList },
+  { id: "my-applications", label: "Đơn đăng ký của tôi", icon: ClipboardList },
   { id: "contracts", label: "Hợp đồng", icon: FileText },
+  { id: "my-contracts", label: "Hợp đồng của tôi", icon: FileText },
   { id: "invoices", label: "Hóa đơn", icon: Receipt },
+  { id: "readings", label: "Điện nước", icon: Zap },
+  { id: "dashboard", label: "Thống kê", icon: ChartColumn },
+  { id: "my-invoices", label: "Hóa đơn của tôi", icon: Receipt },
+  { id: "my-qr", label: "Mã QR của tôi", icon: QrCode },
   { id: "gate", label: "Kiểm soát cổng", icon: DoorOpen },
 ] as const;
 
@@ -70,7 +100,9 @@ function App() {
       : null;
   });
 
-  const [page, setPage] = useState<Page>("overview");
+  const [page, setPage] = useState<Page>(() =>
+    localStorage.getItem("dormhub_role") === "Student" ? "my-invoices" : "overview"
+  );
   const [mobileMenu, setMobileMenu] = useState(false);
 
   const [rooms, setRooms] = useState<Room[]>([]);
@@ -78,14 +110,19 @@ function App() {
   const [contracts, setContracts] = useState<Contract[]>([]);
   const [selectedContract, setSelectedContract] = useState<Contract | null>(null);
   const [contractDetailLoading, setContractDetailLoading] = useState(false);
+  const [documentId, setDocumentId] = useState<string | null>(null);
   const [contractActionError, setContractActionError] = useState("");
   const [invoices, setInvoices] = useState<Invoice[]>([]);
 
   const [loadingData, setLoadingData] = useState(false);
   const [dataError, setDataError] = useState("");
-  const [search, setSearch] = useState("");
+  const [gateLogVersion, setGateLogVersion] = useState(0);
 
-  const loadData = async () => {
+  const isStudent = account?.role === "Student";
+  const isAdmin = account?.role === "Admin";
+
+  const loadData = useCallback(async () => {
+    if (isStudent) return;
     setLoadingData(true);
     setDataError("");
 
@@ -119,13 +156,34 @@ function App() {
     }
 
     setLoadingData(false);
-  };
+  }, [isStudent]);
 
   useEffect(() => {
-    if (account) {
-      void loadData();
-    }
-  }, [account]);
+    if (!account || isStudent) return;
+    let cancelled = false;
+    Promise.allSettled([
+      getRooms(),
+      getStudents(),
+      getContracts(),
+      getInvoices(),
+    ]).then((results) => {
+      if (cancelled) return;
+      if (results[0].status === "fulfilled") setRooms(results[0].value);
+      if (results[1].status === "fulfilled") setStudents(results[1].value);
+      if (results[2].status === "fulfilled") setContracts(results[2].value);
+      if (results[3].status === "fulfilled") setInvoices(results[3].value);
+      if (results.every((item) => item.status === "rejected")) {
+        setDataError(
+          "Không thể tải dữ liệu. Vui lòng kiểm tra kết nối API và đăng nhập."
+        );
+      } else {
+        setDataError("");
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [account, isStudent]);
 
   const handleLogin = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -140,6 +198,7 @@ function App() {
       setLoadingLogin(true);
       const result = await login(username.trim(), password);
       setAccount(result);
+      setPage(result.role === "Student" ? "my-invoices" : "overview");
       setPassword("");
     } catch {
       setError("Đăng nhập thất bại. Vui lòng kiểm tra tài khoản, mật khẩu và kết nối API.");
@@ -169,12 +228,6 @@ function App() {
     setContractDetailLoading(false);
   }
 };
-
-  const filteredStudents = students.filter((student) =>
-    `${student.studentCode} ${student.fullName} ${student.email ?? ""}`
-      .toLowerCase()
-      .includes(search.toLowerCase())
-  );
 
   if (!account) {
     return (
@@ -257,6 +310,12 @@ function App() {
   const pageTitle =
     menuItems.find((item) => item.id === page)?.label ?? "Tổng quan";
 
+  // Sinh viên chỉ thấy đơn đăng ký, hợp đồng, hóa đơn và mã QR của mình; nhân viên thấy các trang quản lý.
+  const studentPages = new Set<string>(["my-invoices", "my-contracts", "my-applications", "my-qr"]);
+  const visibleMenu = menuItems.filter((item) =>
+    isStudent ? studentPages.has(item.id) : !studentPages.has(item.id)
+  );
+
   return (
     <div className="app-shell">
       {mobileMenu && (
@@ -285,7 +344,7 @@ function App() {
         <div className="sidebar-label">MENU CHÍNH</div>
 
         <nav className="sidebar-nav">
-          {menuItems.map((item) => {
+          {visibleMenu.map((item) => {
             const Icon = item.icon;
 
             return (
@@ -295,7 +354,6 @@ function App() {
                 onClick={() => {
                   setPage(item.id);
                   setMobileMenu(false);
-                  setSearch("");
                 }}
               >
                 <Icon size={19} />
@@ -307,9 +365,15 @@ function App() {
 
         <div className="sidebar-bottom">
           <div className="admin-profile">
-            <div className="admin-avatar">A</div>
+            <div className="admin-avatar">{account.role[0] ?? "U"}</div>
             <div>
-              <strong>Administrator</strong>
+              <strong>
+                {account.role === "Student"
+                  ? "Sinh viên"
+                  : account.role === "Manager"
+                  ? "Quản lý"
+                  : "Administrator"}
+              </strong>
               <span>{account.role}</span>
             </div>
           </div>
@@ -338,15 +402,17 @@ function App() {
           </div>
 
           <div className="header-actions">
-            <button
-              className="refresh-button"
-              onClick={() => void loadData()}
-              disabled={loadingData}
-            >
-              <RefreshCw size={17} className={loadingData ? "spinning" : ""} />
-              Làm mới
-            </button>
-            <div className="header-avatar">A</div>
+            {!isStudent && (
+              <button
+                className="refresh-button"
+                onClick={() => void loadData()}
+                disabled={loadingData}
+              >
+                <RefreshCw size={17} className={loadingData ? "spinning" : ""} />
+                Làm mới
+              </button>
+            )}
+            <div className="header-avatar">{account.role[0] ?? "U"}</div>
           </div>
         </header>
 
@@ -466,36 +532,16 @@ function App() {
             </>
           )}
 
+          {page === "buildings" && (
+            <BuildingsPage isAdmin={isAdmin} onChanged={() => void loadData()} />
+          )}
+
           {page === "rooms" && (
-            <section className="content-card table-card">
-              <div className="card-heading">
-                <div>
-                  <h3>Quản lý phòng</h3>
-                  <p>{rooms.length} phòng trong hệ thống</p>
-                </div>
-              </div>
-              <RoomTable rooms={rooms} />
-            </section>
+            <RoomsPage isAdmin={isAdmin} onChanged={() => void loadData()} />
           )}
 
           {page === "students" && (
-            <section className="content-card table-card">
-              <div className="card-heading">
-                <div>
-                  <h3>Quản lý sinh viên</h3>
-                  <p>{students.length} sinh viên trong hệ thống</p>
-                </div>
-              </div>
-              <div className="table-search">
-                <Search size={18} />
-                <input
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Tìm theo mã sinh viên, họ tên hoặc email..."
-                />
-              </div>
-              <StudentTable students={filteredStudents} />
-            </section>
+            <StudentsPage onChanged={() => void loadData()} />
           )}
 
           {page === "contracts" && (
@@ -518,13 +564,13 @@ function App() {
   <p className="data-error">{contractActionError}</p>
 )}
 
-{selectedContract && (
+{selectedContract && createPortal(
   <div className="modal-overlay">
     <div className="contract-modal">
       <div className="card-heading">
         <div>
           <h3>Chi tiết hợp đồng</h3>
-          <p>Thông tin hợp đồng</p>
+          <p>Số {selectedContract.contractNumber ?? "—"}</p>
         </div>
         <button
           type="button"
@@ -543,34 +589,60 @@ function App() {
         <div><strong>Ngày kết thúc</strong><p>{selectedContract.endDate}</p></div>
         <div><strong>Trạng thái</strong><p>{displayStatus(selectedContract.status)}</p></div>
         <div><strong>Ngày chấm dứt</strong><p>{selectedContract.terminatedOn || "Chưa chấm dứt"}</p></div>
+        {selectedContract.terminationReason && (
+          <div><strong>Lý do chấm dứt</strong><p>{selectedContract.terminationReason}</p></div>
+        )}
       </div>
+      <ContractActions
+        contract={selectedContract}
+        onChanged={(contract) => {
+          setSelectedContract(contract);
+          void loadData();
+        }}
+      />
+      <button
+        type="button"
+        className="ct-open"
+        onClick={() => {
+          setDocumentId(selectedContract.id);
+          setSelectedContract(null);
+        }}
+      >
+        Xem và in hợp đồng
+      </button>
+      <ContractHistory contract={selectedContract} />
     </div>
-  </div>
+  </div>,
+  document.body
 )}
             </section>
           )}
 
-          {page === "invoices" && (
-            <section className="content-card table-card">
-              <div className="card-heading">
-                <div>
-                  <h3>Quản lý hóa đơn</h3>
-                  <p>{invoices.length} hóa đơn trong hệ thống</p>
-                </div>
-              </div>
-              <InvoiceTable invoices={invoices} />
-            </section>
+          {page === "invoices" && <InvoicesPage />}
+
+          {page === "readings" && <ReadingsPage />}
+
+          {page === "applications" && <ApplicationsPage onChanged={() => void loadData()} />}
+
+          {page === "my-applications" && <MyApplicationsPage />}
+
+          {page === "my-contracts" && <MyContractsPage />}
+
+          {documentId && (
+            <ContractDocumentView contractId={documentId} onClose={() => setDocumentId(null)} />
           )}
 
+          {page === "dashboard" && <DashboardPage />}
+
+          {page === "my-invoices" && <MyInvoicesPage />}
+
+          {page === "my-qr" && <MyQrPage />}
+
           {page === "gate" && (
-            <section className="content-card empty-feature">
-              <DoorOpen size={42} />
-              <h3>Kiểm soát cổng ra vào</h3>
-              <p>
-                Backend đã hỗ trợ quét QR và xem nhật ký ra vào.
-                Giao diện quét QR sẽ được triển khai ở bước tiếp theo.
-              </p>
-            </section>
+            <div className="gate-stack">
+              <GateScannerPanel onScanned={() => setGateLogVersion((v) => v + 1)} />
+              <GateLogsPage key={gateLogVersion} />
+            </div>
           )}
 
           <footer className="page-footer">
@@ -631,35 +703,6 @@ function RoomTable({ rooms }: { rooms: Room[] }) {
               <td>{room.occupied}</td>
               <td>{money(room.monthlyPrice)}</td>
               <td><span className="status-pill">{displayStatus(room.status)}</span></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function StudentTable({ students }: { students: Student[] }) {
-  if (!students.length) return <EmptyTable />;
-
-  return (
-    <div className="table-scroll">
-      <table>
-        <thead>
-          <tr>
-            <th>Mã sinh viên</th>
-            <th>Họ và tên</th>
-            <th>Email</th>
-            <th>Số điện thoại</th>
-          </tr>
-        </thead>
-        <tbody>
-          {students.map((student) => (
-            <tr key={student.id}>
-              <td><strong>{student.studentCode}</strong></td>
-              <td>{student.fullName}</td>
-              <td>{student.email || "—"}</td>
-              <td>{student.phone || "—"}</td>
             </tr>
           ))}
         </tbody>

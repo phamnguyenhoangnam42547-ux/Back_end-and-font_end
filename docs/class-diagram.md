@@ -27,17 +27,44 @@ classDiagram
         +string? Email
         +string? Phone
     }
-    class Contract {
+    class DormApplication {
         +Guid Id
         +DateOnly StartDate
         +DateOnly EndDate
+        +string? PreferredRoomType
+        +string? Note
+        +ApplicationStatus Status
+        +string? RejectReason
+        +Submit(...)$ DormApplication
+        +Approve(Guid, DateTime)
+        +Reject(Guid, string, DateTime)
+        +Cancel()
+    }
+    class Contract {
+        +Guid Id
+        +string ContractNumber
+        +DateOnly SignedOn
+        +decimal MonthlyPrice
+        +DateOnly StartDate
+        +DateOnly EndDate
         +ContractStatus Status
+        +string? TerminationReason
         +Create(...)$ Contract
+        +FormatNumber(int, int)$ string
+        +WholeMonths(DateOnly, DateOnly)$ int?
         +IsInEffectOn(DateOnly) bool
-        +Terminate(DateOnly)
-        +Renew(DateOnly)
+        +Terminate(DateOnly, string?)
+        +Renew(DateOnly, DateOnly)
         +MarkExpired()
         +QrExpiresAtUtc() DateTime
+    }
+    class ContractHistory {
+        +ContractAction Action
+        +DateOnly? OldEndDate
+        +DateOnly EndDate
+        +string? Note
+        +Guid? PerformedBy
+        +DateTime OccurredAtUtc
     }
     class Invoice {
         +int Month
@@ -67,9 +94,11 @@ classDiagram
     }
 
     Building "1" --> "*" Room
+    Student "1" --> "*" DormApplication
     Student "1" --> "*" Contract
     Room "1" --> "*" Contract
     Contract "1" --> "*" Invoice
+    Contract "1" --> "*" ContractHistory
     Contract "0..1" <-- "*" GateAccessLog
     Student "0..1" <-- "1" AppUser
     Invoice ..> BillingCalculator : giá trị do service tính
