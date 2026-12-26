@@ -99,6 +99,18 @@ public class BillingIntegrationTests
                 new CreateContractRequest(student!.Id, room!.Id, today.AddDays(-5), today.AddMonths(3)));
             var contractRes = await client.SendAsync(contractReq);
             contractRes.EnsureSuccessStatusCode();
+            var contract = await contractRes.Content.ReadFromJsonAsync<ContractDto>(JsonOptions);
+            Assert.NotNull(contract);
+
+            // Confirm contract through both workflow stages so the student is actually residing.
+            using var staffConfirmReq = Authed(HttpMethod.Post,
+                $"/api/contracts/{contract!.Id}/staff-confirm", managerToken);
+            (await client.SendAsync(staffConfirmReq)).EnsureSuccessStatusCode();
+
+            var studentToken = await LoginAsync(client, code, DbSeeder.StudentPassword);
+            using var studentConfirmReq = Authed(HttpMethod.Post,
+                $"/api/contracts/{contract.Id}/student-confirm", studentToken);
+            (await client.SendAsync(studentConfirmReq)).EnsureSuccessStatusCode();
         }
 
         return room!;

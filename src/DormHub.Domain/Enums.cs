@@ -38,7 +38,11 @@ public enum ContractAction
     Expired = 4,
     StaffConfirmed = 5,
     StudentConfirmed = 6,
-    StudentRejected = 7
+    StudentRejected = 7,
+    Transferred = 8,
+    FileUploaded = 9,
+    FileDeleted = 10,
+    StaffCancelled = 11
 }
 
 /// <summary>How long a student registers to stay. The value is the number of months.</summary>

@@ -18,6 +18,7 @@ public class UtilityReading
     public decimal PreviousWater { get; private set; }
     public decimal ElectricReading { get; private set; }
     public decimal WaterReading { get; private set; }
+    public bool IsInvoiced { get; private set; }
     public DateTime RecordedAtUtc { get; private set; }
 
     /// <summary>kWh consumed by the whole room in the month.</summary>
@@ -51,4 +52,6 @@ public class UtilityReading
             RecordedAtUtc = recordedAtUtc
         };
     }
+
+    public void MarkInvoiced() => IsInvoiced = true;
 }

@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { getContractDocument, getErrorMessage, type ContractDocument } from "../../services/api";
+import {
+  getContractDocument,
+  getContractFileBlob,
+  getErrorMessage,
+  type ContractDocument,
+} from "../../services/api";
 import { formatDate, money } from "../billing/format";
 import { durationLabel, longDate } from "./format";
 import "../billing/billing.css";
@@ -11,10 +16,34 @@ interface Props {
   onClose: () => void;
 }
 
+const DEFAULT_TITLE = "HỢP ĐỒNG LƯU TRÚ KÝ TÚC XÁ";
+const DEFAULT_PARTY_A = "Ban quản lý ký túc xá DormHub";
+const DEFAULT_PAYMENT =
+  "Bên B thanh toán tiền phòng, tiền điện và tiền nước hằng tháng theo hóa đơn của Bên A, trước hạn ghi trên hóa đơn. Tiền điện và tiền nước được chia đều cho những người đang ở trong phòng.";
+const DEFAULT_RENEWAL = [
+  "Bên B muốn ở tiếp phải gia hạn chậm nhất vào ngày kết thúc hợp đồng.",
+  "Hợp đồng đã hết hạn không được gia hạn; Bên B nộp đơn đăng ký mới.",
+  "Bên B phải trả hết các hóa đơn trước khi chấm dứt hợp đồng trước hạn.",
+].join("\n");
+const DEFAULT_GATE =
+  "Bên B dùng mã QR cá nhân để ra vào cổng. Mã QR chỉ có hiệu lực trong thời hạn hợp đồng và không được cho người khác sử dụng.";
+
+const applyPlaceholders = (text: string, contract: ContractDocument) =>
+  text
+    .replaceAll("{{studentName}}", contract.studentName)
+    .replaceAll("{{studentCode}}", contract.studentCode)
+    .replaceAll("{{roomNumber}}", contract.roomNumber)
+    .replaceAll("{{building}}", contract.building)
+    .replaceAll("{{monthlyPrice}}", money(contract.monthlyPrice))
+    .replaceAll("{{startDate}}", formatDate(contract.startDate))
+    .replaceAll("{{endDate}}", formatDate(contract.endDate))
+    .replaceAll("{{contractNumber}}", contract.contractNumber);
+
 /** Tờ hợp đồng lưu trú: xem trên màn hình, in hoặc lưu PDF bằng chức năng in của trình duyệt. */
 export default function ContractDocumentView({ contractId, onClose }: Props) {
   const [contract, setContract] = useState<ContractDocument | null>(null);
   const [error, setError] = useState("");
+  const [fileBusy, setFileBusy] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -30,10 +59,53 @@ export default function ContractDocumentView({ contractId, onClose }: Props) {
     };
   }, [contractId]);
 
+  const handleOpenUploadedFile = async (download: boolean) => {
+    if (!contract?.uploadedFile) return;
+    setFileBusy(true);
+    setError("");
+    try {
+      const blob = await getContractFileBlob(contract.id, download);
+      const url = URL.createObjectURL(blob);
+      if (download) {
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = contract.uploadedFile.fileName;
+        a.click();
+      } else {
+        window.open(url, "_blank", "noopener,noreferrer");
+      }
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (err) {
+      setError(getErrorMessage(err, "Không thể mở tệp hợp đồng đính kèm."));
+    } finally {
+      setFileBusy(false);
+    }
+  };
+
   // Gắn thẳng vào <body> để khi in chỉ cần ẩn phần còn lại của trang.
   return createPortal(
     <div className="ct-overlay" role="dialog" aria-modal="true" aria-label="Hợp đồng lưu trú">
       <div className="ct-toolbar">
+        {contract?.uploadedFile && (
+          <>
+            <button
+              type="button"
+              className="bl-btn bl-btn-ghost"
+              disabled={fileBusy}
+              onClick={() => void handleOpenUploadedFile(false)}
+            >
+              Xem bản đã ký ({contract.uploadedFile.fileName})
+            </button>
+            <button
+              type="button"
+              className="bl-btn bl-btn-ghost"
+              disabled={fileBusy}
+              onClick={() => void handleOpenUploadedFile(true)}
+            >
+              Tải bản đã ký
+            </button>
+          </>
+        )}
         <button type="button" className="bl-btn bl-btn-ghost" onClick={onClose}>
           Đóng
         </button>
@@ -60,6 +132,19 @@ export default function ContractDocumentView({ contractId, onClose }: Props) {
 }
 
 function Paper({ contract }: { contract: ContractDocument }) {
+  const tpl = contract.template;
+  const title = applyPlaceholders(tpl?.title ?? DEFAULT_TITLE, contract);
+  const partyA = applyPlaceholders(tpl?.partyAName ?? DEFAULT_PARTY_A, contract);
+  const paymentTerms = applyPlaceholders(tpl?.paymentTerms ?? DEFAULT_PAYMENT, contract);
+  const renewalLines = applyPlaceholders(tpl?.renewalAndTerminationTerms ?? DEFAULT_RENEWAL, contract)
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const gateTerms = applyPlaceholders(tpl?.gateAccessTerms ?? DEFAULT_GATE, contract);
+  const additionalTerms = tpl?.additionalTerms
+    ? applyPlaceholders(tpl.additionalTerms, contract)
+    : null;
+
   return (
     <article className="ct-paper">
       <header className="ct-head">
@@ -73,8 +158,11 @@ function Paper({ contract }: { contract: ContractDocument }) {
         </div>
       </header>
 
-      <h1>HỢP ĐỒNG LƯU TRÚ KÝ TÚC XÁ</h1>
-      <p className="ct-number">Số: {contract.contractNumber}</p>
+      <h1>{title}</h1>
+      <p className="ct-number">
+        Số: {contract.contractNumber}
+        {tpl && tpl.version > 0 ? ` · Mẫu v${tpl.version}` : ""}
+      </p>
 
       {contract.status === "Terminated" && (
         <p className="ct-ended">
@@ -88,7 +176,7 @@ function Paper({ contract }: { contract: ContractDocument }) {
 
       <p>Hợp đồng được lập {longDate(contract.signedOn)}, giữa hai bên:</p>
 
-      <h2>Bên A: Ban quản lý ký túc xá DormHub</h2>
+      <h2>Bên A: {partyA}</h2>
 
       <h2>Bên B: Sinh viên</h2>
       <dl>
@@ -115,23 +203,24 @@ function Paper({ contract }: { contract: ContractDocument }) {
       </p>
 
       <h2>Điều 3. Thanh toán</h2>
-      <p>
-        Bên B thanh toán tiền phòng, tiền điện và tiền nước hằng tháng theo hóa đơn của Bên A, trước
-        hạn ghi trên hóa đơn. Tiền điện và tiền nước được chia đều cho những người đang ở trong phòng.
-      </p>
+      <p className="ct-preline">{paymentTerms}</p>
 
       <h2>Điều 4. Gia hạn và chấm dứt</h2>
       <ol>
-        <li>Bên B muốn ở tiếp phải gia hạn chậm nhất vào ngày kết thúc hợp đồng.</li>
-        <li>Hợp đồng đã hết hạn không được gia hạn; Bên B nộp đơn đăng ký mới.</li>
-        <li>Bên B phải trả hết các hóa đơn trước khi chấm dứt hợp đồng trước hạn.</li>
+        {renewalLines.map((line, index) => (
+          <li key={index}>{line}</li>
+        ))}
       </ol>
 
       <h2>Điều 5. Ra vào ký túc xá</h2>
-      <p>
-        Bên B dùng mã QR cá nhân để ra vào cổng. Mã QR chỉ có hiệu lực trong thời hạn hợp đồng và
-        không được cho người khác sử dụng.
-      </p>
+      <p className="ct-preline">{gateTerms}</p>
+
+      {additionalTerms && (
+        <>
+          <h2>Điều 6. Điều khoản bổ sung</h2>
+          <p className="ct-preline">{additionalTerms}</p>
+        </>
+      )}
 
       <footer className="ct-sign">
         <div>

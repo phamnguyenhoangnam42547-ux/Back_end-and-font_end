@@ -1,3 +1,5 @@
+using System.Data;
+using System.Data.Common;
 using DormHub.Application.Abstractions;
 using DormHub.Application.Dtos;
 using DormHub.Domain;
@@ -39,30 +41,80 @@ public class BillingService
     public async Task<UtilityReadingDto> RecordReadingAsync(RecordReadingRequest request, CancellationToken ct = default)
     {
         ValidatePeriod(request.Month, request.Year);
-        var room = await FindRoomAsync(request.RoomId, ct);
+        var useTransaction = _db.Database.IsRelational();
+        var tx = useTransaction ? await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct) : null;
+        try
+        {
+            var room = await FindRoomAsync(request.RoomId, ct);
 
-        if (await _db.UtilityReadings.AnyAsync(
-                u => u.RoomId == room.Id && u.Month == request.Month && u.Year == request.Year, ct))
-            throw new BusinessRuleException(
-                $"Đã ghi nhận chỉ số của phòng {room.Number} tháng {request.Month}/{request.Year}.");
-        await EnsureNoLaterReadingAsync(room.Id, request.Month, request.Year, ct);
+            if (await _db.UtilityReadings.AnyAsync(
+                    u => u.RoomId == room.Id && u.Month == request.Month && u.Year == request.Year, ct))
+                throw new BusinessRuleException(
+                    $"Đã ghi nhận chỉ số của phòng {room.Number} tháng {request.Month}/{request.Year}.");
+            await EnsureNoLaterReadingAsync(room.Id, request.Month, request.Year, ct);
 
-        var reading = UtilityReading.Create(room.Id, request.Month, request.Year,
-            room.LastElectricReading, room.LastWaterReading,
-            request.ElectricReading, request.WaterReading, _clock.UtcNow);
-        room.RecordReadings(request.ElectricReading, request.WaterReading);
+            var reading = UtilityReading.Create(room.Id, request.Month, request.Year,
+                room.LastElectricReading, room.LastWaterReading,
+                request.ElectricReading, request.WaterReading, _clock.UtcNow);
+            room.RecordReadings(request.ElectricReading, request.WaterReading);
 
-        _db.UtilityReadings.Add(reading);
-        await _db.SaveChangesAsync(ct);
+            _db.UtilityReadings.Add(reading);
+            await SaveBillingChangesAsync(ct);
 
-        _logger.LogInformation(
-            "Recorded meter reading for room {Room} {Month}/{Year}: electric {Electric} kWh, water {Water} m3",
-            RoomLabel(room), reading.Month, reading.Year, reading.ElectricUsage, reading.WaterUsage);
+            if (tx is not null)
+                await tx.CommitAsync(ct);
 
-        return new UtilityReadingDto(reading.Id, reading.RoomId, room.Building?.Name ?? string.Empty, room.Number,
-            reading.Month, reading.Year, reading.PreviousElectric, reading.PreviousWater,
-            reading.ElectricReading, reading.WaterReading, reading.ElectricUsage, reading.WaterUsage,
-            reading.RecordedAtUtc);
+            _logger.LogInformation(
+                "Recorded meter reading for room {Room} {Month}/{Year}: electric {Electric} kWh, water {Water} m3",
+                RoomLabel(room), reading.Month, reading.Year, reading.ElectricUsage, reading.WaterUsage);
+
+            return new UtilityReadingDto(reading.Id, reading.RoomId, room.Building?.Name ?? string.Empty, room.Number,
+                reading.Month, reading.Year, reading.PreviousElectric, reading.PreviousWater,
+                reading.ElectricReading, reading.WaterReading, reading.ElectricUsage, reading.WaterUsage,
+                reading.RecordedAtUtc);
+        }
+        finally
+        {
+            if (tx is not null)
+                await tx.DisposeAsync();
+        }
+    }
+
+    /// <summary>Deletes the latest un-invoiced meter reading of a room and reverts its last meter values.</summary>
+    public async Task DeleteReadingAsync(Guid id, CancellationToken ct = default)
+    {
+        var useTransaction = _db.Database.IsRelational();
+        var tx = useTransaction ? await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct) : null;
+        try
+        {
+            var reading = await _db.UtilityReadings.FirstOrDefaultAsync(u => u.Id == id, ct)
+                          ?? throw new NotFoundException("Không tìm thấy chỉ số điện nước.");
+
+            if (reading.IsInvoiced)
+                throw new BusinessRuleException("Không thể xóa chỉ số đã được lập hóa đơn.");
+
+            var hasLater = await _db.UtilityReadings.AnyAsync(
+                u => u.RoomId == reading.RoomId
+                     && (u.Year > reading.Year || (u.Year == reading.Year && u.Month > reading.Month)), ct);
+            if (hasLater)
+                throw new BusinessRuleException("Chỉ có thể xóa chỉ số của tháng ghi gần nhất.");
+
+            var room = await FindRoomAsync(reading.RoomId, ct);
+            room.RevertReadings(reading.PreviousElectric, reading.PreviousWater);
+            _db.UtilityReadings.Remove(reading);
+
+            await SaveBillingChangesAsync(ct);
+            if (tx is not null)
+                await tx.CommitAsync(ct);
+
+            _logger.LogInformation("Deleted meter reading {ReadingId} for room {Room} {Month}/{Year}",
+                reading.Id, RoomLabel(room), reading.Month, reading.Year);
+        }
+        finally
+        {
+            if (tx is not null)
+                await tx.DisposeAsync();
+        }
     }
 
     public async Task<List<UtilityReadingDto>> ListReadingsAsync(Guid? roomId, int? year, CancellationToken ct = default)
@@ -92,24 +144,17 @@ public class BillingService
         var bill = await ResolveAsync(request, forGeneration: false, ct);
         var electricTotal = BillingCalculator.ElectricityAmount(bill.Kwh);
         var waterTotal = BillingCalculator.WaterAmount(bill.M3);
-        var count = bill.ContractIds.Count;
+        var count = bill.Contracts.Count;
 
         var electricShare = Math.Round(electricTotal / count, 0);
         var waterShare = Math.Round(waterTotal / count, 0);
         var kwhShare = Math.Round(bill.Kwh / count, 2);
         var m3Share = Math.Round(bill.M3 / count, 2);
-        var roomFee = bill.Room.MonthlyPrice;
 
-        var contractIds = bill.ContractIds;
-        var residents = await _db.Contracts
-            .Where(c => contractIds.Contains(c.Id))
-            .OrderBy(c => c.Student!.StudentCode)
-            .Select(c => new { Code = c.Student!.StudentCode, Name = c.Student.FullName })
-            .ToListAsync(ct);
-
-        var shares = residents
-            .Select(r => new BillShareDto(r.Code, r.Name, kwhShare, m3Share, electricShare, waterShare, roomFee,
-                electricShare + waterShare + roomFee))
+        var shares = bill.Contracts
+            .OrderBy(c => c.StudentCode)
+            .Select(r => new BillShareDto(r.StudentCode, r.StudentName, kwhShare, m3Share, electricShare, waterShare, r.MonthlyPrice,
+                electricShare + waterShare + r.MonthlyPrice))
             .ToList();
 
         return new BillPreviewDto(bill.Room.Id, bill.Room.Building?.Name ?? string.Empty, bill.Room.Number,
@@ -124,39 +169,58 @@ public class BillingService
     /// </summary>
     public async Task<List<InvoiceDto>> GenerateForRoomAsync(GenerateInvoicesRequest request, CancellationToken ct = default)
     {
-        var bill = await ResolveAsync(request, forGeneration: true, ct);
-
-        var electricTotal = BillingCalculator.ElectricityAmount(bill.Kwh);
-        var waterTotal = BillingCalculator.WaterAmount(bill.M3);
-        var count = bill.ContractIds.Count;
-        var due = _clock.Today.AddDays(PaymentGraceDays);
-
-        var invoices = bill.ContractIds.Select(contractId => Invoice.Create(
-            contractId, bill.Month, bill.Year,
-            Math.Round(bill.Kwh / count, 2), Math.Round(bill.M3 / count, 2),
-            Math.Round(electricTotal / count, 0), Math.Round(waterTotal / count, 0),
-            bill.Room.MonthlyPrice, due)).ToList();
-
-        if (bill.Existing is null)
+        var useTransaction = _db.Database.IsRelational();
+        var tx = useTransaction ? await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct) : null;
+        try
         {
-            // The readings came with the request: keep them as the room's reading for the month.
-            bill.Room.RecordReadings(bill.NewElectric, bill.NewWater);
-            _db.UtilityReadings.Add(UtilityReading.Create(bill.Room.Id, bill.Month, bill.Year,
-                bill.PreviousElectric, bill.PreviousWater, bill.NewElectric, bill.NewWater, _clock.UtcNow));
+            var bill = await ResolveAsync(request, forGeneration: true, ct);
+
+            var electricTotal = BillingCalculator.ElectricityAmount(bill.Kwh);
+            var waterTotal = BillingCalculator.WaterAmount(bill.M3);
+            var count = bill.Contracts.Count;
+            var due = _clock.Today.AddDays(PaymentGraceDays);
+
+            var invoices = bill.Contracts.Select(contract => Invoice.Create(
+                contract.Id, bill.Month, bill.Year,
+                Math.Round(bill.Kwh / count, 2), Math.Round(bill.M3 / count, 2),
+                Math.Round(electricTotal / count, 0), Math.Round(waterTotal / count, 0),
+                contract.MonthlyPrice, due)).ToList();
+
+            if (bill.Existing is null)
+            {
+                // The readings came with the request: keep them as the room's reading for the month.
+                bill.Room.RecordReadings(bill.NewElectric, bill.NewWater);
+                var reading = UtilityReading.Create(bill.Room.Id, bill.Month, bill.Year,
+                    bill.PreviousElectric, bill.PreviousWater, bill.NewElectric, bill.NewWater, _clock.UtcNow);
+                reading.MarkInvoiced();
+                _db.UtilityReadings.Add(reading);
+            }
+            else
+            {
+                bill.Existing.MarkInvoiced();
+            }
+
+            _db.Invoices.AddRange(invoices);
+            await SaveBillingChangesAsync(ct);
+
+            if (tx is not null)
+                await tx.CommitAsync(ct);
+
+            _logger.LogInformation(
+                "Created {Count} invoice(s) for room {Room} {Month}/{Year}: {Kwh} kWh, {M3} m3, room bill {Total} VND",
+                invoices.Count, RoomLabel(bill.Room), bill.Month, bill.Year, bill.Kwh, bill.M3,
+                electricTotal + waterTotal);
+
+            var createdIds = invoices.Select(x => x.Id).ToList();
+            return await _db.Invoices.Where(i => createdIds.Contains(i.Id))
+                .OrderBy(i => i.Contract!.Student!.StudentCode)
+                .Select(Projection).ToListAsync(ct);
         }
-
-        _db.Invoices.AddRange(invoices);
-        await _db.SaveChangesAsync(ct);
-
-        _logger.LogInformation(
-            "Created {Count} invoice(s) for room {Room} {Month}/{Year}: {Kwh} kWh, {M3} m3, room bill {Total} VND",
-            invoices.Count, RoomLabel(bill.Room), bill.Month, bill.Year, bill.Kwh, bill.M3,
-            electricTotal + waterTotal);
-
-        var createdIds = invoices.Select(x => x.Id).ToList();
-        return await _db.Invoices.Where(i => createdIds.Contains(i.Id))
-            .OrderBy(i => i.Contract!.Student!.StudentCode)
-            .Select(Projection).ToListAsync(ct);
+        finally
+        {
+            if (tx is not null)
+                await tx.DisposeAsync();
+        }
     }
 
     public async Task<List<InvoiceDto>> ListAsync(int? month, int? year, InvoiceStatus? status, Guid? studentId,
@@ -203,7 +267,9 @@ public class BillingService
     // Helpers
     // ------------------------------------------------------------------
 
-    private sealed record RoomBill(Room Room, int Month, int Year, List<Guid> ContractIds, bool AlreadyInvoiced,
+    private sealed record BillContract(Guid Id, string StudentCode, string StudentName, decimal MonthlyPrice);
+
+    private sealed record RoomBill(Room Room, int Month, int Year, List<BillContract> Contracts, bool AlreadyInvoiced,
         UtilityReading? Existing, decimal PreviousElectric, decimal PreviousWater,
         decimal NewElectric, decimal NewWater)
     {
@@ -223,21 +289,25 @@ public class BillingService
         var firstDay = new DateOnly(request.Year, request.Month, 1);
         var lastDay = firstDay.AddMonths(1).AddDays(-1);
 
-        var contractIds = await _db.Contracts
-            .Where(c => c.RoomId == room.Id && c.Status != ContractStatus.Terminated
+        var contracts = await _db.Contracts
+            .Where(c => c.RoomId == room.Id
+                        && (c.Status == ContractStatus.Active || c.Status == ContractStatus.Expired)
                         && c.StartDate <= lastDay && c.EndDate >= firstDay)
-            .Select(c => c.Id)
+            .Select(c => new BillContract(c.Id, c.Student!.StudentCode, c.Student.FullName, c.MonthlyPrice))
             .ToListAsync(ct);
-        if (contractIds.Count == 0)
+        if (contracts.Count == 0)
             throw new BusinessRuleException("Không có sinh viên nào ở phòng này trong tháng đã chọn.");
 
-        var invoiced = await _db.Invoices.AnyAsync(i => contractIds.Contains(i.ContractId)
-                                                        && i.Month == request.Month && i.Year == request.Year, ct);
+        var contractIds = contracts.Select(c => c.Id).ToList();
+        var existing = await _db.UtilityReadings.FirstOrDefaultAsync(
+            u => u.RoomId == room.Id && u.Month == request.Month && u.Year == request.Year, ct);
+
+        var invoiced = (existing?.IsInvoiced ?? false)
+                       || await _db.Invoices.AnyAsync(i => contractIds.Contains(i.ContractId)
+                                                           && i.Month == request.Month && i.Year == request.Year, ct);
         if (invoiced && forGeneration)
             throw new BusinessRuleException($"Hóa đơn của phòng {room.Number} tháng {request.Month}/{request.Year} đã tồn tại.");
 
-        var existing = await _db.UtilityReadings.FirstOrDefaultAsync(
-            u => u.RoomId == room.Id && u.Month == request.Month && u.Year == request.Year, ct);
         if (existing is not null)
         {
             if ((request.ElectricReading is not null && request.ElectricReading != existing.ElectricReading)
@@ -245,7 +315,7 @@ public class BillingService
                 throw new BusinessRuleException(
                     "Chỉ số đã nhập khác với chỉ số đã ghi nhận trong tháng này.");
 
-            return new RoomBill(room, request.Month, request.Year, contractIds, invoiced, existing,
+            return new RoomBill(room, request.Month, request.Year, contracts, invoiced, existing,
                 existing.PreviousElectric, existing.PreviousWater, existing.ElectricReading, existing.WaterReading);
         }
 
@@ -258,7 +328,7 @@ public class BillingService
         if (newElectric < room.LastElectricReading || newWater < room.LastWaterReading)
             throw new BusinessRuleException("Chỉ số mới không được thấp hơn chỉ số trước đó.");
 
-        return new RoomBill(room, request.Month, request.Year, contractIds, invoiced, null,
+        return new RoomBill(room, request.Month, request.Year, contracts, invoiced, null,
             room.LastElectricReading, room.LastWaterReading, newElectric, newWater);
     }
 
@@ -274,12 +344,31 @@ public class BillingService
             throw new BusinessRuleException("Phòng này đã có chỉ số của tháng sau.");
     }
 
-    private static void ValidatePeriod(int month, int year)
+    private async Task SaveBillingChangesAsync(CancellationToken ct)
+    {
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+        }
+        catch (Exception ex) when (ex is DbUpdateConcurrencyException
+                                   || ex.GetBaseException() is DbException { SqlState: "40001" or "23505" })
+        {
+            throw new BusinessRuleException(
+                "Chỉ số hoặc hóa đơn của phòng này vừa được người khác cập nhật. Hãy tải lại và thử lại.");
+        }
+    }
+
+    private void ValidatePeriod(int month, int year)
     {
         if (month is < 1 or > 12)
             throw new BusinessRuleException("Tháng phải từ 1 đến 12.");
         if (year is < 2000 or > 2100)
             throw new BusinessRuleException("Năm nằm ngoài phạm vi hỗ trợ.");
+
+        var maxAllowed = new DateOnly(_clock.Today.Year, _clock.Today.Month, 1).AddMonths(1);
+        var requested = new DateOnly(year, month, 1);
+        if (requested > maxAllowed)
+            throw new BusinessRuleException("Không thể ghi chỉ số hoặc lập hóa đơn quá xa trong tương lai.");
     }
 
     private static string RoomLabel(Room room) => $"{room.Building?.Name}-{room.Number}";

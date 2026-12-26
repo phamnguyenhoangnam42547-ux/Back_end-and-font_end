@@ -66,3 +66,24 @@
 .ct-history ul { margin: 0; padding: 0; list-style: none; }
 .ct-history li { padding: 10px 0; border-top: 1px solid #e2e8f0; overflow-wrap: anywhere; }
 .ct-history small { display: block; margin-top: 2px; color: #64748b; }
+.ct-preline { white-space: pre-line; }
+
+.ct-file-panel { margin-top: 18px; padding-top: 16px; border-top: 1px solid #e2e8f0; }
+.ct-file-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.ct-file-head h4 { margin: 0; }
+.ct-file-empty { color: #64748b; }
+.ct-file-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid #dbe4f0; border-radius: 10px; background: #f8fafc; }
+.ct-file-card small { display: block; margin-top: 2px; color: #64748b; }
+.ct-file-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.ct-btn-danger { color: #b91c1c; background: #fef2f2; border-color: #fecaca; }
+
+.ct-template-modal { width: min(760px, 100%); max-height: calc(100vh - 40px); overflow-y: auto; }
+.ct-template-form { display: flex; flex-direction: column; gap: 14px; margin-top: 14px; }
+.ct-template-form textarea { width: 100%; padding: 10px 12px; border: 1px solid #dfe7f2; border-radius: 10px; font: inherit; resize: vertical; }
+.ct-placeholders { padding: 10px 12px; border-radius: 10px; background: #eff6ff; color: #1e3a8a; font-size: 12.5px; line-height: 1.5; }
+.ct-placeholders code { padding: 1px 5px; border-radius: 5px; background: #dbeafe; font-size: 12px; }
+.ct-template-versions { margin-top: 20px; padding-top: 16px; border-top: 1px solid #e2e8f0; }
+.ct-template-versions h4 { margin: 0 0 8px; }
+.ct-template-versions ul { margin: 0; padding: 0; list-style: none; }
+.ct-template-versions li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid #e2e8f0; }
+.ct-template-versions small { display: block; color: #64748b; }

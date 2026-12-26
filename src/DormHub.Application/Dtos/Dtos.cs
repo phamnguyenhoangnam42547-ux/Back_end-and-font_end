@@ -11,7 +11,12 @@ public record LoginResponse(string AccessToken, DateTime ExpiresAtUtc, string Ro
 // ---- Students ----
 public record CreateStudentRequest(string StudentCode, string FullName, string? Email, string? Phone, string Password);
 public record UpdateStudentRequest(string FullName, string? Email, string? Phone);
-public record StudentDto(Guid Id, string StudentCode, string FullName, string? Email, string? Phone);
+public record StudentDto(Guid Id, string StudentCode, string FullName, string? Email, string? Phone)
+{
+    public string? Building { get; init; }
+    public string? RoomNumber { get; init; }
+    public ContractStatus? ContractStatus { get; init; }
+}
 
 // ---- Buildings and rooms ----
 public record CreateBuildingRequest(string Name, string? Address);
@@ -61,12 +66,48 @@ public record ContractDto(Guid Id, Guid StudentId, string StudentCode, string St
     public string? ContractNumber { get; init; }
 }
 
+/// <summary>Editable shared contract template (versioned).</summary>
+public record ContractTemplateDto(
+    Guid Id,
+    int Version,
+    string Title,
+    string PartyAName,
+    string PaymentTerms,
+    string RenewalAndTerminationTerms,
+    string GateAccessTerms,
+    string? AdditionalTerms,
+    string? UpdatedBy,
+    DateTime UpdatedAtUtc);
+
+public record UpdateContractTemplateRequest(
+    [Required, StringLength(ContractTemplate.MaxTitleLength)] string Title,
+    [Required, StringLength(ContractTemplate.MaxPartyNameLength)] string PartyAName,
+    [Required, StringLength(ContractTemplate.MaxClauseLength)] string PaymentTerms,
+    [Required, StringLength(ContractTemplate.MaxClauseLength)] string RenewalAndTerminationTerms,
+    [Required, StringLength(ContractTemplate.MaxClauseLength)] string GateAccessTerms,
+    [StringLength(ContractTemplate.MaxClauseLength)] string? AdditionalTerms);
+
+/// <summary>Metadata of the signed PDF/image file attached to a contract.</summary>
+public record ContractFileDto(
+    Guid Id,
+    Guid ContractId,
+    string FileName,
+    string ContentType,
+    long SizeBytes,
+    int Version,
+    string? UploadedBy,
+    DateTime UploadedAtUtc);
+
 /// <summary>Everything printed on the paper contract.</summary>
 public record ContractDocumentDto(Guid Id, string ContractNumber, DateOnly SignedOn,
     string StudentCode, string StudentName, string? StudentEmail, string? StudentPhone,
     string Building, string? BuildingAddress, string RoomNumber, int RoomCapacity, decimal MonthlyPrice,
     DateOnly StartDate, DateOnly EndDate, int? DurationMonths, int DurationDays,
-    ContractStatus Status, DateOnly? TerminatedOn, string? TerminationReason);
+    ContractStatus Status, DateOnly? TerminatedOn, string? TerminationReason)
+{
+    public ContractTemplateDto? Template { get; init; }
+    public ContractFileDto? UploadedFile { get; init; }
+}
 public record QrTokenDto(string Token, DateTime ExpiresAtUtc);
 
 // ---- Utility readings ----

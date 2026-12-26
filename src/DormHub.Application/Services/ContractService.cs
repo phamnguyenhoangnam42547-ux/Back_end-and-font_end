@@ -50,6 +50,22 @@ public class ContractService
             var room = await _db.Rooms.FirstOrDefaultAsync(r => r.Id == request.RoomId, ct)
                 ?? throw new NotFoundException("Không tìm thấy phòng.");
 
+            // Expire any overdue active/pending contracts of this student right away so the
+            // PostgreSQL unique index does not falsely block a new contract before the hourly job runs.
+            var overdueStudentContracts = await _db.Contracts
+                .Where(c => c.StudentId == student.Id &&
+                            (c.Status == ContractStatus.Active ||
+                             c.Status == ContractStatus.PendingStaffConfirmation ||
+                             c.Status == ContractStatus.PendingStudentConfirmation) &&
+                            c.EndDate < today)
+                .ToListAsync(ct);
+
+            foreach (var stale in overdueStudentContracts)
+            {
+                stale.MarkExpired();
+                Record(stale, ContractAction.Expired, actorId: null);
+            }
+
             // A student may hold only one active or pending contract at a time.
             var hasActive = await _db.Contracts.AnyAsync(
                 c => c.StudentId == student.Id &&
@@ -76,6 +92,11 @@ public class ContractService
 
             var contract = Contract.Create(student.Id, room.Id, request.StartDate, request.EndDate, today,
                 await NextContractNumberAsync(today.Year, ct), room.MonthlyPrice);
+
+            var templateVersion = await _db.ContractTemplates
+                .Select(t => (int?)t.Version)
+                .MaxAsync(ct) ?? 0;
+            contract.AssignTemplateVersion(templateVersion);
 
             beforeSave?.Invoke();
             Record(contract, ContractAction.Created, actorId);
@@ -122,12 +143,225 @@ public class ContractService
         if (requesterStudentId is not null && c.StudentId != requesterStudentId)
             throw new ForbiddenException("Bạn chỉ có thể xem hợp đồng của chính mình.");
 
+        var template = await GetTemplateForVersionAsync(c.TemplateVersion, ct);
+        var uploadedFile = await GetFileMetadataOrNullAsync(id, ct);
+
         return new ContractDocumentDto(c.Id, c.ContractNumber, c.SignedOn,
             c.Student!.StudentCode, c.Student.FullName, c.Student.Email, c.Student.Phone,
             c.Room!.Building!.Name, c.Room.Building.Address, c.Room.Number, c.Room.Capacity, c.MonthlyPrice,
             c.StartDate, c.EndDate, Contract.WholeMonths(c.StartDate, c.EndDate),
-            c.EndDate.DayNumber - c.StartDate.DayNumber, c.Status, c.TerminatedOn, c.TerminationReason);
+            c.EndDate.DayNumber - c.StartDate.DayNumber, c.Status, c.TerminatedOn, c.TerminationReason)
+        {
+            Template = template,
+            UploadedFile = uploadedFile
+        };
     }
+
+    /// <summary>Returns the latest shared contract template, or the built-in default (Version 0).</summary>
+    public async Task<ContractTemplateDto> GetTemplateAsync(CancellationToken ct = default)
+    {
+        var latest = await _db.ContractTemplates
+            .OrderByDescending(t => t.Version)
+            .Select(t => new ContractTemplateDto(
+                t.Id, t.Version, t.Title, t.PartyAName, t.PaymentTerms,
+                t.RenewalAndTerminationTerms, t.GateAccessTerms, t.AdditionalTerms,
+                _db.Users.Where(u => u.Id == t.UpdatedBy).Select(u => u.Username).FirstOrDefault(),
+                t.UpdatedAtUtc))
+            .FirstOrDefaultAsync(ct);
+
+        return latest ?? DefaultTemplateDto();
+    }
+
+    private async Task<ContractTemplateDto> GetTemplateForVersionAsync(int? version, CancellationToken ct)
+    {
+        if (version is null)
+            return await GetTemplateAsync(ct);
+        if (version == 0)
+            return DefaultTemplateDto();
+
+        var pinned = await _db.ContractTemplates
+            .Where(t => t.Version == version.Value)
+            .Select(t => new ContractTemplateDto(
+                t.Id, t.Version, t.Title, t.PartyAName, t.PaymentTerms,
+                t.RenewalAndTerminationTerms, t.GateAccessTerms, t.AdditionalTerms,
+                _db.Users.Where(u => u.Id == t.UpdatedBy).Select(u => u.Username).FirstOrDefault(),
+                t.UpdatedAtUtc))
+            .FirstOrDefaultAsync(ct);
+
+        return pinned ?? await GetTemplateAsync(ct);
+    }
+
+    private ContractTemplateDto DefaultTemplateDto() =>
+        new(
+            Guid.Empty,
+            0,
+            ContractTemplate.DefaultTitle,
+            ContractTemplate.DefaultPartyAName,
+            ContractTemplate.DefaultPaymentTerms,
+            ContractTemplate.DefaultRenewalTerms,
+            ContractTemplate.DefaultGateAccessTerms,
+            null,
+            null,
+            _clock.UtcNow);
+
+    /// <summary>All saved versions of the contract template, newest first.</summary>
+    public async Task<List<ContractTemplateDto>> ListTemplateVersionsAsync(CancellationToken ct = default) =>
+        await _db.ContractTemplates
+            .OrderByDescending(t => t.Version)
+            .Select(t => new ContractTemplateDto(
+                t.Id, t.Version, t.Title, t.PartyAName, t.PaymentTerms,
+                t.RenewalAndTerminationTerms, t.GateAccessTerms, t.AdditionalTerms,
+                _db.Users.Where(u => u.Id == t.UpdatedBy).Select(u => u.Username).FirstOrDefault(),
+                t.UpdatedAtUtc))
+            .ToListAsync(ct);
+
+    /// <summary>Saves a new version of the shared contract template.</summary>
+    public async Task<ContractTemplateDto> UpdateTemplateAsync(
+        UpdateContractTemplateRequest request,
+        Guid actorId,
+        CancellationToken ct = default)
+    {
+        var currentMaxVersion = await _db.ContractTemplates
+            .Select(t => (int?)t.Version)
+            .MaxAsync(ct) ?? 0;
+
+        var template = ContractTemplate.Create(
+            currentMaxVersion + 1,
+            request.Title,
+            request.PartyAName,
+            request.PaymentTerms,
+            request.RenewalAndTerminationTerms,
+            request.GateAccessTerms,
+            request.AdditionalTerms,
+            actorId,
+            _clock.UtcNow);
+
+        _db.ContractTemplates.Add(template);
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+        }
+        catch (Exception ex) when (IsConcurrencyConflict(ex))
+        {
+            throw new BusinessRuleException(
+                "Có quản trị viên khác vừa lưu phiên bản mẫu mới. Hãy tải lại và thử lại.");
+        }
+
+        var updatedBy = await _db.Users
+            .Where(u => u.Id == actorId)
+            .Select(u => u.Username)
+            .FirstOrDefaultAsync(ct);
+
+        return new ContractTemplateDto(
+            template.Id,
+            template.Version,
+            template.Title,
+            template.PartyAName,
+            template.PaymentTerms,
+            template.RenewalAndTerminationTerms,
+            template.GateAccessTerms,
+            template.AdditionalTerms,
+            updatedBy,
+            template.UpdatedAtUtc);
+    }
+
+    /// <summary>Uploads or replaces the signed contract file (PDF/PNG/JPG/WEBP) attached to a contract.</summary>
+    public async Task<ContractFileDto> UploadFileAsync(
+        Guid contractId,
+        string fileName,
+        string contentType,
+        byte[] content,
+        Guid actorId,
+        CancellationToken ct = default)
+    {
+        var contract = await FindAsync(contractId, ct);
+        var existing = await _db.ContractFiles.FirstOrDefaultAsync(f => f.ContractId == contractId, ct);
+        ContractFile target;
+
+        if (existing is null)
+        {
+            target = new ContractFile(contractId, fileName, contentType, content, actorId, _clock.UtcNow);
+            _db.ContractFiles.Add(target);
+        }
+        else
+        {
+            existing.Replace(fileName, contentType, content, actorId, _clock.UtcNow);
+            target = existing;
+        }
+
+        var note = $"Tải lên bản hợp đồng: {target.FileName} (v{target.Version})";
+        if (note.Length > Contract.MaxTerminationReasonLength)
+            note = note[..Contract.MaxTerminationReasonLength];
+
+        _db.ContractHistories.Add(new ContractHistory(
+            contract, ContractAction.FileUploaded, actorId, _clock.UtcNow, note: note));
+
+        await SaveContractChangesAsync(ct);
+
+        return (await GetFileMetadataOrNullAsync(contractId, ct))!;
+    }
+
+    /// <summary>Gets metadata of the uploaded file for a contract (students may only query their own).</summary>
+    public async Task<ContractFileDto> GetFileMetadataAsync(
+        Guid contractId,
+        Guid? requesterStudentId,
+        CancellationToken ct = default)
+    {
+        var contract = await FindAsync(contractId, ct);
+        if (requesterStudentId is not null && contract.StudentId != requesterStudentId)
+            throw new ForbiddenException("Bạn chỉ có thể xem hợp đồng của chính mình.");
+
+        return await GetFileMetadataOrNullAsync(contractId, ct)
+               ?? throw new NotFoundException("Hợp đồng này chưa có tệp đính kèm.");
+    }
+
+    /// <summary>Downloads the uploaded contract file bytes (students may only download their own).</summary>
+    public async Task<(byte[] Content, string ContentType, string FileName)> GetFileAsync(
+        Guid contractId,
+        Guid? requesterStudentId,
+        CancellationToken ct = default)
+    {
+        var contract = await FindAsync(contractId, ct);
+        if (requesterStudentId is not null && contract.StudentId != requesterStudentId)
+            throw new ForbiddenException("Bạn chỉ có thể tải hợp đồng của chính mình.");
+
+        var file = await _db.ContractFiles.FirstOrDefaultAsync(f => f.ContractId == contractId, ct)
+                   ?? throw new NotFoundException("Hợp đồng này chưa có tệp đính kèm.");
+
+        return (file.Content, file.ContentType, file.FileName);
+    }
+
+    /// <summary>Deletes the uploaded contract file attached to a contract.</summary>
+    public async Task DeleteFileAsync(Guid contractId, Guid actorId, CancellationToken ct = default)
+    {
+        var contract = await FindAsync(contractId, ct);
+        var file = await _db.ContractFiles.FirstOrDefaultAsync(f => f.ContractId == contractId, ct)
+                   ?? throw new NotFoundException("Hợp đồng này chưa có tệp đính kèm.");
+
+        var note = $"Xóa bản hợp đồng đính kèm: {file.FileName}";
+        if (note.Length > Contract.MaxTerminationReasonLength)
+            note = note[..Contract.MaxTerminationReasonLength];
+
+        _db.ContractFiles.Remove(file);
+        _db.ContractHistories.Add(new ContractHistory(
+            contract, ContractAction.FileDeleted, actorId, _clock.UtcNow, note: note));
+
+        await SaveContractChangesAsync(ct);
+    }
+
+    private Task<ContractFileDto?> GetFileMetadataOrNullAsync(Guid contractId, CancellationToken ct) =>
+        _db.ContractFiles
+            .Where(f => f.ContractId == contractId)
+            .Select(f => new ContractFileDto(
+                f.Id,
+                f.ContractId,
+                f.FileName,
+                f.ContentType,
+                f.SizeBytes,
+                f.Version,
+                _db.Users.Where(u => u.Id == f.UploadedBy).Select(u => u.Username).FirstOrDefault(),
+                f.UploadedAtUtc))
+            .FirstOrDefaultAsync(ct);
 
     /// <summary>Everything that happened to a contract, newest first.</summary>
     public async Task<List<ContractHistoryDto>> GetHistoryAsync(Guid id, CancellationToken ct = default)
@@ -136,10 +370,31 @@ public class ContractService
         return await _db.ContractHistories
             .Where(h => h.ContractId == id)
             .OrderByDescending(h => h.OccurredAtUtc)
+            .ThenByDescending(h => h.Action)
             .Select(h => new ContractHistoryDto(h.Action, h.OldEndDate, h.EndDate, h.Note,
                 _db.Users.Where(u => u.Id == h.PerformedBy).Select(u => u.Username).FirstOrDefault(),
                 h.OccurredAtUtc))
             .ToListAsync(ct);
+    }
+
+    /// <summary>
+    /// Staff cancels a contract created by mistake while it still awaits staff confirmation.
+    /// Immediately frees the room bed and invalidates vacant-room cache.
+    /// </summary>
+    public async Task<ContractDto> CancelByStaffAsync(
+        Guid id,
+        string? reason = null,
+        CancellationToken ct = default,
+        Guid? actorId = null)
+    {
+        var contract = await FindAsync(id, ct);
+
+        contract.CancelByStaff(_clock.UtcNow, reason);
+        Record(contract, ContractAction.StaffCancelled, actorId);
+
+        await SaveContractChangesAsync(ct);
+
+        return await GetAsync(id, ct);
     }
 
     /// <summary>
@@ -240,12 +495,15 @@ public class ContractService
         return await GetAsync(id, ct);
     }
 
-    /// <summary>Marks every active contract past its end date as expired. Returns how many changed.</summary>
+    /// <summary>Marks every active or pending contract past its end date as expired. Returns how many changed.</summary>
     public async Task<int> ExpireOverdueAsync(CancellationToken ct = default)
     {
         var today = _clock.Today;
         var overdue = await _db.Contracts
-            .Where(c => c.Status == ContractStatus.Active && c.EndDate < today)
+            .Where(c => (c.Status == ContractStatus.Active ||
+                         c.Status == ContractStatus.PendingStaffConfirmation ||
+                         c.Status == ContractStatus.PendingStudentConfirmation) &&
+                        c.EndDate < today)
             .ToListAsync(ct);
 
         foreach (var c in overdue)
@@ -284,8 +542,8 @@ public class ContractService
         ?? throw new NotFoundException("Không tìm thấy hợp đồng.");
 
     /// <summary>Adds a history line; the caller's SaveChanges stores it together with the change itself.</summary>
-    private void Record(Contract contract, ContractAction action, Guid? actorId, DateOnly? oldEndDate = null) =>
-        _db.ContractHistories.Add(new ContractHistory(contract, action, actorId, _clock.UtcNow, oldEndDate));
+    private void Record(Contract contract, ContractAction action, Guid? actorId, DateOnly? oldEndDate = null, string? note = null) =>
+        _db.ContractHistories.Add(new ContractHistory(contract, action, actorId, _clock.UtcNow, oldEndDate, note));
 
     /// <summary>
     /// Contracts are never deleted, so counting them gives the next number of the year. Two simultaneous

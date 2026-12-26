@@ -23,4 +23,12 @@ public class ReadingsController : ControllerBase
     [HttpPost]
     public async Task<ActionResult<UtilityReadingDto>> Record(RecordReadingRequest request, CancellationToken ct) =>
         Ok(await _billing.RecordReadingAsync(request, ct));
+
+    /// <summary>Delete the latest un-invoiced meter reading of a room (Admin/Manager).</summary>
+    [HttpDelete("{id:guid}")]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
+    {
+        await _billing.DeleteReadingAsync(id, ct);
+        return NoContent();
+    }
 }

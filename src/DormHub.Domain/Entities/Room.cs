@@ -74,4 +74,13 @@ public class Room
         LastElectricReading = electric;
         LastWaterReading = water;
     }
+
+    /// <summary>Reverts the room's last meter readings when deleting the latest un-invoiced reading.</summary>
+    public void RevertReadings(decimal previousElectric, decimal previousWater)
+    {
+        if (previousElectric < 0 || previousWater < 0)
+            throw new BusinessRuleException("Chỉ số công tơ không được âm.");
+        LastElectricReading = previousElectric;
+        LastWaterReading = previousWater;
+    }
 }

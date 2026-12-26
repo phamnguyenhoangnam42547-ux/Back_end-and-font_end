@@ -200,6 +200,9 @@ export interface Student {
   fullName: string;
   email: string | null;
   phone: string | null;
+  building?: string | null;
+  roomNumber?: string | null;
+  contractStatus?: string | null;
 }
 
 export interface CreateStudentRequest {
@@ -258,6 +261,41 @@ export interface Contract {
   terminationReason?: string | null;
 }
 
+/** Mẫu hợp đồng chung có thể chỉnh sửa và lưu phiên bản mới. */
+export interface ContractTemplate {
+  id: string;
+  version: number;
+  title: string;
+  partyAName: string;
+  paymentTerms: string;
+  renewalAndTerminationTerms: string;
+  gateAccessTerms: string;
+  additionalTerms: string | null;
+  updatedBy: string | null;
+  updatedAtUtc: string;
+}
+
+export interface UpdateContractTemplateRequest {
+  title: string;
+  partyAName: string;
+  paymentTerms: string;
+  renewalAndTerminationTerms: string;
+  gateAccessTerms: string;
+  additionalTerms: string | null;
+}
+
+/** Thông tin tệp hợp đồng PDF/ảnh đã ký đính kèm theo từng hợp đồng. */
+export interface ContractFileInfo {
+  id: string;
+  contractId: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  version: number;
+  uploadedBy: string | null;
+  uploadedAtUtc: string;
+}
+
 /** Nội dung tờ hợp đồng để xem và in. */
 export interface ContractDocument {
   id: string;
@@ -280,6 +318,8 @@ export interface ContractDocument {
   status: string;
   terminatedOn: string | null;
   terminationReason: string | null;
+  template?: ContractTemplate | null;
+  uploadedFile?: ContractFileInfo | null;
 }
 
 export interface CreateContractRequest {
@@ -307,8 +347,73 @@ export const getContractDocument = async (id: string): Promise<ContractDocument>
   return response.data;
 };
 
+export const getContractTemplate = async (): Promise<ContractTemplate> => {
+  const response = await api.get<ContractTemplate>("/contract-template");
+  return response.data;
+};
+
+export const getContractTemplateVersions = async (): Promise<ContractTemplate[]> => {
+  const response = await api.get<ContractTemplate[]>("/contract-template/versions");
+  return response.data;
+};
+
+export const updateContractTemplate = async (
+  data: UpdateContractTemplateRequest
+): Promise<ContractTemplate> => {
+  const response = await api.put<ContractTemplate>("/contract-template", data);
+  return response.data;
+};
+
+export const getContractFileMeta = async (id: string): Promise<ContractFileInfo | null> => {
+  try {
+    const response = await api.get<ContractFileInfo>(`/contracts/${id}/file/meta`);
+    return response.data;
+  } catch (err) {
+    if (axios.isAxiosError(err) && err.response?.status === 404) return null;
+    throw err;
+  }
+};
+
+export const uploadContractFile = async (
+  id: string,
+  file: File
+): Promise<ContractFileInfo> => {
+  const form = new FormData();
+  form.append("file", file);
+  const response = await api.post<ContractFileInfo>(`/contracts/${id}/file`, form, {
+    headers: { "Content-Type": "multipart/form-data" },
+  });
+  return response.data;
+};
+
+export const getContractFileBlob = async (
+  id: string,
+  download = false
+): Promise<Blob> => {
+  const response = await api.get<Blob>(`/contracts/${id}/file`, {
+    params: download ? { download: true } : undefined,
+    responseType: "blob",
+  });
+  return response.data;
+};
+
+export const deleteContractFile = async (id: string): Promise<void> => {
+  await api.delete(`/contracts/${id}/file`);
+};
+
 export interface ContractHistoryItem {
-  action: "Created" | "Renewed" | "Terminated" | "Expired";
+  action:
+    | "Created"
+    | "Renewed"
+    | "Terminated"
+    | "Expired"
+    | "StaffConfirmed"
+    | "StudentConfirmed"
+    | "StudentRejected"
+    | "Transferred"
+    | "FileUploaded"
+    | "FileDeleted"
+    | "StaffCancelled";
   oldEndDate: string | null;
   endDate: string;
   note: string | null;
@@ -360,6 +465,15 @@ export const renewContract = async (
 /** Nhân viên xác nhận bước đầu: PendingStaffConfirmation -> PendingStudentConfirmation. */
 export const staffConfirmContract = async (id: string): Promise<Contract> => {
   const response = await api.post<Contract>(`/contracts/${id}/staff-confirm`, {});
+  return response.data;
+};
+
+/** Nhân viên hủy hợp đồng tạo nhầm khi đang chờ nhân viên xác nhận. */
+export const staffCancelContract = async (
+  id: string,
+  reason?: string
+): Promise<Contract> => {
+  const response = await api.post<Contract>(`/contracts/${id}/staff-cancel`, { reason });
   return response.data;
 };
 
@@ -581,6 +695,10 @@ export const recordReading = async (
 ): Promise<UtilityReading> => {
   const response = await api.post<UtilityReading>("/readings", data);
   return response.data;
+};
+
+export const deleteReading = async (id: string): Promise<void> => {
+  await api.delete(`/readings/${id}`);
 };
 
 // ==================== DASHBOARD ====================

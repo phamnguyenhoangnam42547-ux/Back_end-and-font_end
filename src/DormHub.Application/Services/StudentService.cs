@@ -11,12 +11,16 @@ public class StudentService
 {
     private readonly IAppDbContext _db;
     private readonly IPasswordHasher _hasher;
+    private readonly IClock? _clock;
 
-    public StudentService(IAppDbContext db, IPasswordHasher hasher)
+    public StudentService(IAppDbContext db, IPasswordHasher hasher, IClock? clock = null)
     {
         _db = db;
         _hasher = hasher;
+        _clock = clock;
     }
+
+    private DateOnly Today => _clock?.Today ?? DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
 
     public async Task<StudentDto> CreateAsync(CreateStudentRequest request, CancellationToken ct = default)
     {
@@ -47,14 +51,14 @@ public class StudentService
             query = query.Where(x => x.StudentCode.ToLower().Contains(s) || x.FullName.ToLower().Contains(s));
         }
         var students = await query.OrderBy(x => x.StudentCode).ToListAsync(ct);
-        return students.Select(ToDto).ToList();
+        return await AttachRoomsAsync(students, ct);
     }
 
     public async Task<StudentDto> GetAsync(Guid id, CancellationToken ct = default)
     {
         var student = await _db.Students.FirstOrDefaultAsync(s => s.Id == id, ct)
             ?? throw new NotFoundException("Không tìm thấy sinh viên.");
-        return ToDto(student);
+        return (await AttachRoomsAsync(new[] { student }, ct))[0];
     }
 
     public async Task<StudentDto> GetByCodeAsync(string code, CancellationToken ct = default)
@@ -62,7 +66,7 @@ public class StudentService
         var trimmed = code.Trim();
         var student = await _db.Students.FirstOrDefaultAsync(s => s.StudentCode == trimmed, ct)
             ?? throw new NotFoundException("Không tìm thấy sinh viên.");
-        return ToDto(student);
+        return (await AttachRoomsAsync(new[] { student }, ct))[0];
     }
 
     public async Task<StudentDto> UpdateAsync(Guid id, UpdateStudentRequest request, CancellationToken ct = default)
@@ -72,7 +76,52 @@ public class StudentService
 
         student.Update(request.FullName, request.Email, request.Phone);
         await _db.SaveChangesAsync(ct);
-        return ToDto(student);
+        return (await AttachRoomsAsync(new[] { student }, ct))[0];
+    }
+
+    private async Task<List<StudentDto>> AttachRoomsAsync(IReadOnlyCollection<Student> students, CancellationToken ct)
+    {
+        if (students.Count == 0)
+            return new List<StudentDto>();
+
+        var today = Today;
+        var ids = students.Select(s => s.Id).ToList();
+
+        var roomsByStudent = (await _db.Contracts
+            .Where(c => ids.Contains(c.StudentId)
+                        && (c.Status == ContractStatus.Active
+                            || c.Status == ContractStatus.PendingStaffConfirmation
+                            || c.Status == ContractStatus.PendingStudentConfirmation)
+                        && c.EndDate >= today)
+            .Select(c => new
+            {
+                c.StudentId,
+                Building = c.Room!.Building!.Name,
+                RoomNumber = c.Room.Number,
+                c.Status,
+                c.StartDate
+            })
+            .ToListAsync(ct))
+            .GroupBy(x => x.StudentId)
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderByDescending(x => x.Status == ContractStatus.Active)
+                      .ThenByDescending(x => x.StartDate)
+                      .First());
+
+        return students.Select(s =>
+        {
+            if (roomsByStudent.TryGetValue(s.Id, out var room))
+            {
+                return new StudentDto(s.Id, s.StudentCode, s.FullName, s.Email, s.Phone)
+                {
+                    Building = room.Building,
+                    RoomNumber = room.RoomNumber,
+                    ContractStatus = room.Status
+                };
+            }
+            return ToDto(s);
+        }).ToList();
     }
 
     private static StudentDto ToDto(Student s) => new(s.Id, s.StudentCode, s.FullName, s.Email, s.Phone);

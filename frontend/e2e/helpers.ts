@@ -68,6 +68,16 @@ export async function createDormFixture(
     data: { studentId: student.id, roomId: room.id, startDate: isoDate(today), endDate: isoDate(end) },
   });
   expect(contractResponse.ok(), "create contract").toBeTruthy();
+  const contract = await contractResponse.json();
+
+  // Hoàn tất quy trình xác nhận 2 bước để hợp đồng có hiệu lực (Active)
+  const staffConfirmResponse = await api.post(`${API_URL}/contracts/${contract.id}/staff-confirm`, { headers });
+  expect(staffConfirmResponse.ok(), "staff confirm contract").toBeTruthy();
+  const studentToken = await apiLogin(api, studentCode, STUDENT_PASSWORD);
+  const studentConfirmResponse = await api.post(`${API_URL}/contracts/${contract.id}/student-confirm`, {
+    headers: { Authorization: `Bearer ${studentToken}` },
+  });
+  expect(studentConfirmResponse.ok(), "student confirm contract").toBeTruthy();
 
   if (options.withInvoice) {
     // 100 kWh = 225.000 ₫, 10 m³ = 100.000 ₫, tiền phòng 300.000 ₫ -> 625.000 ₫ cho một sinh viên

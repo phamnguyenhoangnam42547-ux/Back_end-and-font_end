@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  deleteReading,
   generateInvoices,
   getErrorMessage,
   getReadings,
@@ -133,6 +134,22 @@ export default function ReadingsPage() {
       setMessage(`Đã tạo ${created.length} hóa đơn tháng ${periodLabel(request.month, request.year)}.`);
       await loadHistory(roomId);
     });
+
+  const handleDeleteReading = async (reading: UtilityReading) => {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      await deleteReading(reading.id);
+      setPreview(null);
+      setMessage(`Đã xóa chỉ số tháng ${periodLabel(reading.month, reading.year)}.`);
+      await loadHistory(roomId);
+    } catch (err) {
+      setError(getErrorMessage(err, "Không thể xóa chỉ số này (có thể đã lập hóa đơn)."));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <>
@@ -277,10 +294,11 @@ export default function ReadingsPage() {
                     <th>Nước (m³)</th>
                     <th>Tiêu thụ nước</th>
                     <th>Ghi lúc</th>
+                    <th>Thao tác</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {visibleHistory.map((reading) => (
+                  {visibleHistory.map((reading, index) => (
                     <tr key={reading.id}>
                       <td>{periodLabel(reading.month, reading.year)}</td>
                       <td>{reading.electricReading}</td>
@@ -288,6 +306,20 @@ export default function ReadingsPage() {
                       <td>{reading.waterReading}</td>
                       <td>{reading.waterUsage}</td>
                       <td>{formatDateTime(reading.recordedAtUtc)}</td>
+                      <td>
+                        {index === 0 ? (
+                          <button
+                            type="button"
+                            className="bl-btn bl-btn-small"
+                            disabled={busy}
+                            onClick={() => void handleDeleteReading(reading)}
+                          >
+                            Xóa
+                          </button>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

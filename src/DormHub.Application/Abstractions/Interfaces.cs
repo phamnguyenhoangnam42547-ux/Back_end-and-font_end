@@ -14,6 +14,8 @@ public interface IAppDbContext
     DbSet<DormApplication> Applications { get; }
     DbSet<Contract> Contracts { get; }
     DbSet<ContractHistory> ContractHistories { get; }
+    DbSet<ContractTemplate> ContractTemplates { get; }
+    DbSet<ContractFile> ContractFiles { get; }
     DbSet<Invoice> Invoices { get; }
     DbSet<UtilityReading> UtilityReadings { get; }
     DbSet<AppUser> Users { get; }
@@ -30,6 +32,13 @@ public interface IVacantRoomCache
     Task<List<RoomDto>?> GetAsync(Guid? buildingId, CancellationToken ct = default);
     Task SetAsync(Guid? buildingId, List<RoomDto> rooms, CancellationToken ct = default);
     Task InvalidateAsync(CancellationToken ct = default);
+
+    /// <summary>Gets the current cache version before querying DB so concurrent invalidations cannot be overwritten.</summary>
+    Task<string?> GetVersionAsync(CancellationToken ct = default) => Task.FromResult<string?>(null);
+
+    /// <summary>Writes cached rooms under a previously captured version key.</summary>
+    Task SetWithVersionAsync(Guid? buildingId, string? version, List<RoomDto> rooms, CancellationToken ct = default) =>
+        SetAsync(buildingId, rooms, ct);
 }
 
 public interface IClock

@@ -20,7 +20,8 @@ public class AuthService
 
     public async Task<LoginResponse> LoginAsync(LoginRequest request, CancellationToken ct = default)
     {
-        var user = await _db.Users.FirstOrDefaultAsync(u => u.Username == request.Username, ct);
+        var username = request.Username?.Trim() ?? string.Empty;
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Username == username, ct);
         if (user is null || !_hasher.Verify(request.Password, user.PasswordHash))
             throw new AuthenticationFailedException("Sai tên đăng nhập hoặc mật khẩu.");
 

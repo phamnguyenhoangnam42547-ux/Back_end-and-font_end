@@ -1,3 +1,4 @@
+using DormHub.Api.Infrastructure;
 using DormHub.Application.Dtos;
 using DormHub.Application.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -57,5 +58,5 @@ public class RoomsController : ControllerBase
     /// <summary>Transfer a student with an active contract to another available room.</summary>
     [HttpPost("rooms/transfer")]
     public async Task<ActionResult<ContractDto>> Transfer(TransferRoomRequest request, CancellationToken ct) =>
-        Ok(await _rooms.TransferRoomAsync(request, ct));
+        Ok(await _rooms.TransferRoomAsync(request, ct, User.UserId()));
 }

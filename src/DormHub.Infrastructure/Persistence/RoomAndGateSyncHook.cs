@@ -44,7 +44,7 @@ internal static class RoomAndGateSyncHook
             if (entry.State == EntityState.Added)
             {
                 invalidateVacantCache = true;
-                if (qr is not null)
+                if (qr is not null && contract.Status == ContractStatus.Active)
                 {
                     var alreadyTracked = db.ChangeTracker.Entries<GateAccessCode>()
                         .Any(g => g.Entity.ContractId == contract.Id);
@@ -66,7 +66,7 @@ internal static class RoomAndGateSyncHook
             if (roomIdProp.IsModified)
                 invalidateVacantCache = true;
 
-            if (contract.Status is ContractStatus.Terminated or ContractStatus.Expired)
+            if (contract.Status is ContractStatus.Terminated or ContractStatus.Expired or ContractStatus.Rejected)
             {
                 if (statusProp.IsModified)
                     invalidateVacantCache = true;
@@ -75,7 +75,7 @@ internal static class RoomAndGateSyncHook
                     .FirstOrDefaultAsync(g => g.ContractId == contract.Id, ct);
                 existingCode?.Revoke(now);
             }
-            else if (contract.Status == ContractStatus.Active && endDateProp.IsModified && qr is not null)
+            else if (contract.Status == ContractStatus.Active && (statusProp.IsModified || endDateProp.IsModified) && qr is not null)
             {
                 var newExpires = contract.QrExpiresAtUtc();
                 var newToken = qr.Issue(contract.Id, newExpires);
@@ -85,7 +85,7 @@ internal static class RoomAndGateSyncHook
                 {
                     db.GateAccessCodes.Add(new GateAccessCode(contract.Id, newToken, newExpires, now));
                 }
-                else if (!existingCode.IsRevoked)
+                else if (!existingCode.IsRevoked && endDateProp.IsModified)
                 {
                     existingCode.UpdateExpiry(newToken, newExpires, now);
                 }

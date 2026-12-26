@@ -32,16 +32,17 @@ public class ContractHistory
         ContractAction action,
         Guid? performedBy,
         DateTime occurredAtUtc,
-        DateOnly? oldEndDate = null)
+        DateOnly? oldEndDate = null,
+        string? note = null)
     {
         ContractId = contract.Id;
         Action = action;
         OldEndDate = oldEndDate;
         EndDate = contract.EndDate;
 
-        Note = action == ContractAction.StudentRejected
+        Note = note ?? (action is ContractAction.StudentRejected or ContractAction.StaffCancelled
             ? contract.RejectionReason
-            : contract.TerminationReason;
+            : contract.TerminationReason);
 
         PerformedBy = performedBy;
         OccurredAtUtc = occurredAtUtc;

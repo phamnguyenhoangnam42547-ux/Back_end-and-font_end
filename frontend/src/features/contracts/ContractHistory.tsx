@@ -13,6 +13,20 @@ const describe = (item: ContractHistoryItem) => {
   switch (item.action) {
     case "Created":
       return `Tạo hợp đồng, kết thúc ngày ${formatDate(item.endDate)}`;
+    case "StaffConfirmed":
+      return "Nhân viên đã xác nhận hợp đồng";
+    case "StudentConfirmed":
+      return "Sinh viên đã đồng ý hợp đồng";
+    case "StudentRejected":
+      return item.note ? `Sinh viên từ chối. Lý do: ${item.note}` : "Sinh viên đã từ chối hợp đồng";
+    case "StaffCancelled":
+      return item.note ? `Nhân viên hủy hợp đồng. Lý do: ${item.note}` : "Nhân viên đã hủy hợp đồng";
+    case "Transferred":
+      return item.note ?? "Chuyển phòng";
+    case "FileUploaded":
+      return item.note ?? "Đã tải lên bản hợp đồng đính kèm";
+    case "FileDeleted":
+      return item.note ?? "Đã xóa bản hợp đồng đính kèm";
     case "Renewed":
       return `Gia hạn từ ${formatDate(item.oldEndDate)} đến ${formatDate(item.endDate)}`;
     case "Terminated":
@@ -54,8 +68,8 @@ export default function ContractHistory({ contract }: { contract: Contract }) {
       )}
       {items?.length === 0 && <small>Chưa có lịch sử được ghi lại.</small>}
       <ul>
-        {items?.map((item) => (
-          <li key={`${item.action}-${item.occurredAtUtc}`}>
+        {items?.map((item, index) => (
+          <li key={`${item.action}-${item.occurredAtUtc}-${index}`}>
             {describe(item)}
             <small>
               {formatDateTime(item.occurredAtUtc)} · {item.performedBy ?? "Hệ thống"}

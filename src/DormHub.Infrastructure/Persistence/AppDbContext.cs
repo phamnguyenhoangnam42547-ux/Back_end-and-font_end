@@ -28,6 +28,8 @@ public class AppDbContext : DbContext, IAppDbContext
     public DbSet<DormApplication> Applications => Set<DormApplication>();
     public DbSet<Contract> Contracts => Set<Contract>();
     public DbSet<ContractHistory> ContractHistories => Set<ContractHistory>();
+    public DbSet<ContractTemplate> ContractTemplates => Set<ContractTemplate>();
+    public DbSet<ContractFile> ContractFiles => Set<ContractFile>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
     public DbSet<UtilityReading> UtilityReadings => Set<UtilityReading>();
     public DbSet<AppUser> Users => Set<AppUser>();
@@ -71,8 +73,8 @@ public class AppDbContext : DbContext, IAppDbContext
             e.HasKey(x => x.Id);
             e.Property(x => x.Number).HasMaxLength(20).IsRequired();
             e.Property(x => x.MonthlyPrice).HasPrecision(18, 0);
-            e.Property(x => x.LastElectricReading).HasPrecision(18, 2);
-            e.Property(x => x.LastWaterReading).HasPrecision(18, 2);
+            e.Property(x => x.LastElectricReading).HasPrecision(18, 2).IsConcurrencyToken();
+            e.Property(x => x.LastWaterReading).HasPrecision(18, 2).IsConcurrencyToken();
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
             e.HasIndex(x => new { x.BuildingId, x.Number }).IsUnique();
         });
@@ -168,6 +170,35 @@ public class AppDbContext : DbContext, IAppDbContext
                 .WithMany()
                 .HasForeignKey(x => x.ContractId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<ContractTemplate>(e =>
+        {
+            e.ToTable("contract_templates");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Title).HasMaxLength(ContractTemplate.MaxTitleLength).IsRequired();
+            e.Property(x => x.PartyAName).HasMaxLength(ContractTemplate.MaxPartyNameLength).IsRequired();
+            e.Property(x => x.PaymentTerms).HasMaxLength(ContractTemplate.MaxClauseLength).IsRequired();
+            e.Property(x => x.RenewalAndTerminationTerms).HasMaxLength(ContractTemplate.MaxClauseLength).IsRequired();
+            e.Property(x => x.GateAccessTerms).HasMaxLength(ContractTemplate.MaxClauseLength).IsRequired();
+            e.Property(x => x.AdditionalTerms).HasMaxLength(ContractTemplate.MaxClauseLength);
+            e.HasIndex(x => x.Version).IsUnique();
+        });
+
+        b.Entity<ContractFile>(e =>
+        {
+            e.ToTable("contract_files");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.FileName).HasMaxLength(ContractFile.MaxFileNameLength).IsRequired();
+            e.Property(x => x.ContentType).HasMaxLength(100).IsRequired();
+            e.Property(x => x.Content).IsRequired();
+
+            e.HasOne(x => x.Contract)
+                .WithMany()
+                .HasForeignKey(x => x.ContractId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            e.HasIndex(x => x.ContractId).IsUnique();
         });
 
         b.Entity<Invoice>(e =>

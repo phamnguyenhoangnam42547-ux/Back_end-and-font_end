@@ -125,6 +125,61 @@ public static class SchemaUpgrades
             ON utility_readings ("RoomId", "Month", "Year");
         """;
 
+    private const string AddUtilityReadingInvoicedFlag = """
+        ALTER TABLE utility_readings
+            ADD COLUMN IF NOT EXISTS "IsInvoiced" boolean NOT NULL DEFAULT false;
+
+        UPDATE utility_readings u
+        SET "IsInvoiced" = true
+        WHERE u."IsInvoiced" = false
+          AND EXISTS (
+              SELECT 1 FROM invoices i
+              JOIN contracts c ON c."Id" = i."ContractId"
+              WHERE c."RoomId" = u."RoomId"
+                AND i."Month" = u."Month"
+                AND i."Year" = u."Year"
+          );
+        """;
+
+    private const string AddContractTemplateVersion = """
+        ALTER TABLE contracts
+            ADD COLUMN IF NOT EXISTS "TemplateVersion" integer;
+        """;
+
+    private const string CreateContractTemplatesAndFiles = """
+        CREATE TABLE IF NOT EXISTS contract_templates (
+            "Id" uuid NOT NULL,
+            "Version" integer NOT NULL,
+            "Title" character varying(200) NOT NULL,
+            "PartyAName" character varying(200) NOT NULL,
+            "PaymentTerms" character varying(3000) NOT NULL,
+            "RenewalAndTerminationTerms" character varying(3000) NOT NULL,
+            "GateAccessTerms" character varying(3000) NOT NULL,
+            "AdditionalTerms" character varying(3000),
+            "UpdatedBy" uuid,
+            "UpdatedAtUtc" timestamp with time zone NOT NULL,
+            CONSTRAINT "PK_contract_templates" PRIMARY KEY ("Id")
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS "IX_contract_templates_Version"
+            ON contract_templates ("Version");
+
+        CREATE TABLE IF NOT EXISTS contract_files (
+            "Id" uuid NOT NULL,
+            "ContractId" uuid NOT NULL,
+            "FileName" character varying(255) NOT NULL,
+            "ContentType" character varying(100) NOT NULL,
+            "SizeBytes" bigint NOT NULL,
+            "Content" bytea NOT NULL,
+            "Version" integer NOT NULL,
+            "UploadedBy" uuid,
+            "UploadedAtUtc" timestamp with time zone NOT NULL,
+            CONSTRAINT "PK_contract_files" PRIMARY KEY ("Id"),
+            CONSTRAINT "FK_contract_files_contracts_ContractId" FOREIGN KEY ("ContractId") REFERENCES contracts ("Id") ON DELETE RESTRICT
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS "IX_contract_files_ContractId"
+            ON contract_files ("ContractId");
+        """;
+
     private const string CreateGateAccessCodes = """
         CREATE TABLE IF NOT EXISTS gate_access_codes (
             "Id" uuid NOT NULL,
@@ -169,6 +224,15 @@ public static class SchemaUpgrades
 
         await db.Database.ExecuteSqlRawAsync(
             CreateUtilityReadings, ct);
+
+        await db.Database.ExecuteSqlRawAsync(
+            AddUtilityReadingInvoicedFlag, ct);
+
+        await db.Database.ExecuteSqlRawAsync(
+            AddContractTemplateVersion, ct);
+
+        await db.Database.ExecuteSqlRawAsync(
+            CreateContractTemplatesAndFiles, ct);
 
         await db.Database.ExecuteSqlRawAsync(
             CreateGateAccessCodes, ct);

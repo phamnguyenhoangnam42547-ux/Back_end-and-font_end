@@ -105,7 +105,7 @@ test("hợp đồng: quản lý gia hạn 1 năm rồi chấm dứt có lý do",
   await expect(detail.getByText("Sinh viên chuyển ra ngoài", { exact: true })).toBeVisible();
 
   const history = detail.locator(".ct-history li");
-  await expect(history).toHaveCount(3);
+  await expect(history).toHaveCount(5);
   await expect(history.first()).toContainText("Chấm dứt. Lý do: Sinh viên chuyển ra ngoài");
   await expect(history.nth(1)).toContainText("manager");
   await expect(history.last()).toContainText("Tạo hợp đồng");

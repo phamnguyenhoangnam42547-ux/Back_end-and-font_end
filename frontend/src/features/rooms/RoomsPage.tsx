@@ -17,7 +17,7 @@ import {
   type RoomResident,
   type Student,
 } from "../../services/api";
-import { money } from "../billing/format";
+import { money, vietnamToday } from "../billing/format";
 import "../billing/billing.css";
 import "./rooms.css";
 
@@ -26,12 +26,17 @@ interface RoomsPageProps {
   onChanged?: () => void;
 }
 
-const todayIso = () => new Date().toISOString().slice(0, 10);
+const todayIso = () => vietnamToday();
 
 const addMonthsIso = (isoDate: string, months: number) => {
-  const date = new Date(`${isoDate}T00:00:00`);
-  date.setMonth(date.getMonth() + months);
-  return date.toISOString().slice(0, 10);
+  const [year, month, day] = isoDate.slice(0, 10).split("-").map(Number);
+  const totalMonths = year * 12 + (month - 1) + months;
+  const targetYear = Math.floor(totalMonths / 12);
+  const targetMonthIndex = ((totalMonths % 12) + 12) % 12;
+  const lastDay = new Date(Date.UTC(targetYear, targetMonthIndex + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(targetYear, targetMonthIndex, Math.min(day, lastDay)))
+    .toISOString()
+    .slice(0, 10);
 };
 
 const roomStatusLabel = (room: Room) => {
@@ -122,8 +127,16 @@ export default function RoomsPage({ isAdmin, onChanged }: RoomsPageProps) {
     };
   }, [buildingId, onlyWithVacancy, fetchKey]);
 
-  const activeContracts = contracts.filter((c) => c.status === "Active");
-  const activeStudentIds = new Set(activeContracts.map((c) => c.studentId));
+  const today = vietnamToday();
+  const activeContracts = contracts.filter((c) => c.status === "Active" && c.endDate >= today);
+  const holdingContracts = contracts.filter(
+    (c) =>
+      (c.status === "Active" ||
+        c.status === "PendingStaffConfirmation" ||
+        c.status === "PendingStudentConfirmation") &&
+      c.endDate >= today
+  );
+  const activeStudentIds = new Set(holdingContracts.map((c) => c.studentId));
   const unassignedStudents = students.filter((s) => !activeStudentIds.has(s.id));
   const selectableRoomsForAssign = allRooms;
 

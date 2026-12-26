@@ -42,8 +42,11 @@ public class Contract
     // Thời điểm sinh viên từ chối hợp đồng.
     public DateTime? RejectedAtUtc { get; private set; }
 
-    // Lý do sinh viên từ chối.
+    // Lý do sinh viên từ chối hoặc nhân viên hủy.
     public string? RejectionReason { get; private set; }
+
+    // Phiên bản mẫu hợp đồng tại thời điểm tạo (0 = mẫu mặc định, null = hợp đồng cũ trước nâng cấp).
+    public int? TemplateVersion { get; private set; }
 
     private Contract() { }
 
@@ -134,6 +137,11 @@ public class Contract
             throw new BusinessRuleException(
                 "Chỉ hợp đồng chờ nhân viên xác nhận mới được nhân viên xác nhận.");
 
+        var today = DateOnly.FromDateTime(utcNow.AddHours(VietnamUtcOffsetHours));
+        if (EndDate < today)
+            throw new BusinessRuleException(
+                "Hợp đồng đã quá ngày kết thúc; không thể xác nhận.");
+
         StaffConfirmedAtUtc = utcNow;
         Status = ContractStatus.PendingStudentConfirmation;
     }
@@ -148,8 +156,42 @@ public class Contract
             throw new BusinessRuleException(
                 "Chỉ hợp đồng chờ sinh viên xác nhận mới được sinh viên đồng ý.");
 
+        var today = DateOnly.FromDateTime(utcNow.AddHours(VietnamUtcOffsetHours));
+        if (EndDate < today)
+            throw new BusinessRuleException(
+                "Hợp đồng đã quá ngày kết thúc; không thể xác nhận.");
+
         StudentConfirmedAtUtc = utcNow;
         Status = ContractStatus.Active;
+    }
+
+    public void AssignTemplateVersion(int version) => TemplateVersion = version;
+
+    public void UpdateMonthlyPrice(decimal newMonthlyPrice)
+    {
+        if (newMonthlyPrice < 0)
+            throw new BusinessRuleException("Giá hợp đồng không được âm.");
+        MonthlyPrice = newMonthlyPrice;
+    }
+
+    /// <summary>
+    /// Nhân viên hủy hợp đồng tạo nhầm khi vẫn đang chờ nhân viên xác nhận.
+    /// Giải phóng chỗ ở trong phòng ngay lập tức.
+    /// </summary>
+    public void CancelByStaff(DateTime utcNow, string? reason = null)
+    {
+        if (Status != ContractStatus.PendingStaffConfirmation)
+            throw new BusinessRuleException(
+                "Chỉ hợp đồng đang chờ nhân viên xác nhận mới được nhân viên hủy.");
+
+        var cleaned = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        if (cleaned?.Length > MaxTerminationReasonLength)
+            throw new BusinessRuleException(
+                $"Lý do hủy không được vượt quá {MaxTerminationReasonLength} ký tự.");
+
+        RejectionReason = cleaned;
+        RejectedAtUtc = utcNow;
+        Status = ContractStatus.Rejected;
     }
 
     /// <summary>
@@ -182,15 +224,16 @@ public class Contract
             throw new BusinessRuleException(
                 "Chỉ hợp đồng đang hiệu lực mới được chấm dứt.");
 
-        var cleaned = string.IsNullOrWhiteSpace(reason)
-            ? null
-            : reason.Trim();
-
-        if (cleaned?.Length is < MinTerminationReasonLength
-            or > MaxTerminationReasonLength)
+        string? cleaned = null;
+        if (reason is not null)
         {
-            throw new BusinessRuleException(
-                $"Lý do chấm dứt phải từ {MinTerminationReasonLength} đến {MaxTerminationReasonLength} ký tự.");
+            cleaned = reason.Trim();
+            if (cleaned.Length is < MinTerminationReasonLength
+                or > MaxTerminationReasonLength)
+            {
+                throw new BusinessRuleException(
+                    $"Lý do chấm dứt phải từ {MinTerminationReasonLength} đến {MaxTerminationReasonLength} ký tự.");
+            }
         }
 
         Status = ContractStatus.Terminated;
@@ -217,8 +260,12 @@ public class Contract
 
     public void MarkExpired()
     {
-        if (Status == ContractStatus.Active)
+        if (Status is ContractStatus.Active
+            or ContractStatus.PendingStaffConfirmation
+            or ContractStatus.PendingStudentConfirmation)
+        {
             Status = ContractStatus.Expired;
+        }
     }
 
     /// <summary>

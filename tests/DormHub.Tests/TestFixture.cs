@@ -51,7 +51,7 @@ public class TestFixture
         }), Clock);
 
         Auth = new AuthService(Db, Hasher, Tokens);
-        Students = new StudentService(Db, Hasher);
+        Students = new StudentService(Db, Hasher, Clock);
         Rooms = new RoomService(Db, Clock);
         Contracts = new ContractService(Db, Clock, Qr, new FakeQrRenderer());
         Applications = new ApplicationService(Db, Clock, Contracts, NullLogger<ApplicationService>.Instance);

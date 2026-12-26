@@ -1,7 +1,9 @@
+using System.Data.Common;
 using System.Security.Claims;
 using DormHub.Application.Services;
 using DormHub.Domain.Common;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace DormHub.Api.Infrastructure;
 
@@ -28,6 +30,9 @@ public class ExceptionHandlingMiddleware
             var (status, title) = ex switch
             {
                 BusinessRuleException => (StatusCodes.Status409Conflict, "Business rule violation"),
+                DbUpdateConcurrencyException => (StatusCodes.Status409Conflict, "Conflict"),
+                DbUpdateException when ex.GetBaseException() is DbException { SqlState: "40001" or "23505" }
+                    => (StatusCodes.Status409Conflict, "Conflict"),
                 NotFoundException => (StatusCodes.Status404NotFound, "Not found"),
                 AuthenticationFailedException => (StatusCodes.Status401Unauthorized, "Authentication failed"),
                 ForbiddenException => (StatusCodes.Status403Forbidden, "Forbidden"),
@@ -37,12 +42,21 @@ public class ExceptionHandlingMiddleware
             if (status == StatusCodes.Status500InternalServerError)
                 _logger.LogError(ex, "Unhandled exception");
 
+            var detail = ex switch
+            {
+                DbUpdateConcurrencyException => "Dữ liệu vừa được người khác thay đổi. Hãy tải lại trang và thử lại.",
+                DbUpdateException when ex.GetBaseException() is DbException { SqlState: "40001" or "23505" }
+                    => "Dữ liệu bị trùng hoặc vừa được người khác thay đổi. Hãy tải lại trang và thử lại.",
+                _ when status == StatusCodes.Status500InternalServerError => "Đã xảy ra lỗi không mong muốn.",
+                _ => ex.Message
+            };
+
             context.Response.StatusCode = status;
             await context.Response.WriteAsJsonAsync(new ProblemDetails
             {
                 Status = status,
                 Title = title,
-                Detail = status == 500 ? "Đã xảy ra lỗi không mong muốn." : ex.Message
+                Detail = detail
             });
         }
     }

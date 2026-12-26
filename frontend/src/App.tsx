@@ -38,8 +38,11 @@ import ApplicationsPage from "./features/applications/ApplicationsPage";
 import MyApplicationsPage from "./features/applications/MyApplicationsPage";
 import ContractActions from "./features/contracts/ContractActions";
 import { contractStatusLabel } from "./features/contracts/format";
+import { invoiceStatusClass, invoiceStatusLabel } from "./features/billing/format";
 import ContractHistory from "./features/contracts/ContractHistory";
 import ContractDocumentView from "./features/contracts/ContractDocumentView";
+import ContractFilePanel from "./features/contracts/ContractFilePanel";
+import ContractTemplateModal from "./features/contracts/ContractTemplateModal";
 import MyContractsPage from "./features/contracts/MyContractsPage";
 
 import "./App.css";
@@ -87,6 +90,9 @@ const money = (value: number) =>
 const displayStatus = (status: string | number) =>
   contractStatusLabel(String(status));
 
+const displayRoomStatus = (status: string) =>
+  status === "Maintenance" ? "Đang bảo trì" : status === "Available" ? "Đang mở" : status;
+
 function App() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -113,6 +119,8 @@ function App() {
   const [selectedContract, setSelectedContract] = useState<Contract | null>(null);
   const [contractDetailLoading, setContractDetailLoading] = useState(false);
   const [documentId, setDocumentId] = useState<string | null>(null);
+  const [templateModalOpen, setTemplateModalOpen] = useState(false);
+  const [historyVersion, setHistoryVersion] = useState(0);
   const [contractActionError, setContractActionError] = useState("");
   const [invoices, setInvoices] = useState<Invoice[]>([]);
 
@@ -160,10 +168,26 @@ function App() {
     setLoadingData(false);
   }, [isStudent]);
 
+  const clearSessionState = useCallback(() => {
+    setRooms([]);
+    setStudents([]);
+    setContracts([]);
+    setInvoices([]);
+    setSelectedContract(null);
+    setDocumentId(null);
+    setTemplateModalOpen(false);
+    setHistoryVersion(0);
+    setDataError("");
+    setContractActionError("");
+    setContractDetailLoading(false);
+    setMobileMenu(false);
+  }, []);
+
   // Token hết hạn: đăng xuất và báo người dùng đăng nhập lại.
   useEffect(() => {
     const onUnauthorized = () => {
       logout();
+      clearSessionState();
       setAccount(null);
       setPage("overview");
       setPassword("");
@@ -171,7 +195,7 @@ function App() {
     };
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
-  }, []);
+  }, [clearSessionState]);
 
   useEffect(() => {
     if (!account || isStudent) return;
@@ -224,6 +248,7 @@ function App() {
 
   const handleLogout = () => {
     logout();
+    clearSessionState();
     setAccount(null);
     setPage("overview");
     setUsername("");
@@ -567,6 +592,15 @@ function App() {
                   <h3>Quản lý hợp đồng</h3>
                   <p>{contracts.length} hợp đồng trong hệ thống</p>
                 </div>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    className="bl-btn bl-btn-primary"
+                    onClick={() => setTemplateModalOpen(true)}
+                  >
+                    Chỉnh sửa mẫu hợp đồng
+                  </button>
+                )}
               </div>
                      <ContractTable
                 contracts={contracts}
@@ -627,12 +661,24 @@ function App() {
       >
         Xem và in hợp đồng
       </button>
-      <ContractHistory contract={selectedContract} />
+      <ContractFilePanel
+        contractId={selectedContract.id}
+        isAdmin={isAdmin}
+        onChanged={() => setHistoryVersion((v) => v + 1)}
+      />
+      <ContractHistory
+        key={`${selectedContract.id}-${historyVersion}`}
+        contract={selectedContract}
+      />
     </div>
   </div>,
   document.body
 )}
             </section>
+          )}
+
+          {templateModalOpen && (
+            <ContractTemplateModal onClose={() => setTemplateModalOpen(false)} />
           )}
 
           {page === "invoices" && <InvoicesPage />}
@@ -718,7 +764,7 @@ function RoomTable({ rooms }: { rooms: Room[] }) {
               <td>{room.capacity}</td>
               <td>{room.occupied}</td>
               <td>{money(room.monthlyPrice)}</td>
-              <td><span className="status-pill">{displayStatus(room.status)}</span></td>
+              <td><span className="status-pill">{displayRoomStatus(room.status)}</span></td>
             </tr>
           ))}
         </tbody>
@@ -801,7 +847,7 @@ function InvoiceTable({ invoices }: { invoices: Invoice[] }) {
               <td>{invoice.month}/{invoice.year}</td>
               <td>{money(invoice.roomFee)}</td>
               <td><strong>{money(invoice.totalAmount)}</strong></td>
-              <td><span className="status-pill">{displayStatus(invoice.status)}</span></td>
+              <td><span className={invoiceStatusClass(invoice)}>{invoiceStatusLabel(invoice)}</span></td>
             </tr>
           ))}
         </tbody>

@@ -82,7 +82,10 @@ public class GateService
         var contract = await _db.Contracts
             .Include(c => c.Student)
             .Include(c => c.Room).ThenInclude(r => r!.Building)
-            .Where(c => c.StudentId == studentId && c.Status == ContractStatus.Active && c.EndDate >= today)
+            .Where(c => c.StudentId == studentId
+                        && c.Status == ContractStatus.Active
+                        && c.StartDate <= today
+                        && c.EndDate >= today)
             .OrderByDescending(c => c.StartDate)
             .FirstOrDefaultAsync(ct)
             ?? throw new NotFoundException("Bạn chưa có hợp đồng ký túc xá đang hiệu lực.");

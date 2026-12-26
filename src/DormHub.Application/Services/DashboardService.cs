@@ -25,7 +25,10 @@ public class DashboardService
         // Rooms and beds. A room counts as vacant when it is available and has at least one free bed.
         var rooms = await _db.Rooms.Select(r => new { r.Id, r.Capacity, r.Status }).ToListAsync(ct);
         var occupancy = await _db.Contracts
-            .Where(c => c.Status == ContractStatus.Active && c.EndDate >= today)
+            .Where(c => (c.Status == ContractStatus.Active
+                         || c.Status == ContractStatus.PendingStaffConfirmation
+                         || c.Status == ContractStatus.PendingStudentConfirmation)
+                        && c.EndDate >= today)
             .GroupBy(c => c.RoomId)
             .Select(g => new { RoomId = g.Key, Count = g.Count() })
             .ToListAsync(ct);

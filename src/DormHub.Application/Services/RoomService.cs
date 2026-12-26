@@ -1,5 +1,6 @@
 
 using System.Data;
+using System.Data.Common;
 using DormHub.Application.Abstractions;
 using DormHub.Application.Dtos;
 using DormHub.Domain;
@@ -87,17 +88,21 @@ public class RoomService
         if (!await _db.Buildings.AnyAsync(b => b.Id == request.BuildingId, ct))
             throw new NotFoundException("Không tìm thấy tòa nhà.");
 
+        var number = request.Number?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(number))
+            throw new BusinessRuleException("Số phòng là bắt buộc.");
+
         if (await _db.Rooms.AnyAsync(
             r => r.BuildingId == request.BuildingId &&
-                 r.Number == request.Number.Trim(), ct))
+                 r.Number == number, ct))
         {
             throw new BusinessRuleException(
-                $"Phòng {request.Number} đã tồn tại trong tòa nhà này.");
+                $"Phòng {number} đã tồn tại trong tòa nhà này.");
         }
 
         var room = new Room(
             request.BuildingId,
-            request.Number,
+            number,
             request.Capacity,
             request.MonthlyPrice);
 
@@ -113,12 +118,15 @@ public class RoomService
         Guid? buildingId,
         CancellationToken ct = default)
     {
+        string? cacheVersion = null;
         if (onlyWithVacancy && _vacantRoomCache is not null)
         {
             var cached = await _vacantRoomCache.GetAsync(buildingId, ct);
 
             if (cached is not null)
                 return cached;
+
+            cacheVersion = await _vacantRoomCache.GetVersionAsync(ct);
         }
 
         var today = _clock.Today;
@@ -155,7 +163,7 @@ public class RoomService
             .ToList();
 
         if (_vacantRoomCache is not null)
-            await _vacantRoomCache.SetAsync(buildingId, vacant, ct);
+            await _vacantRoomCache.SetWithVersionAsync(buildingId, cacheVersion, vacant, ct);
 
         return vacant;
     }
@@ -194,22 +202,28 @@ public class RoomService
             ?? throw new NotFoundException("Không tìm thấy phòng.");
 
         var today = _clock.Today;
-
-        if (request.Capacity is not null)
+        var occupied = 0;
+        if (request.Capacity is not null || (request.Status == RoomStatus.Maintenance && room.Status != RoomStatus.Maintenance))
         {
-            var occupied = await _db.Contracts.CountAsync(
+            occupied = await _db.Contracts.CountAsync(
                 c => c.RoomId == id &&
                      (c.Status == ContractStatus.Active ||
                       c.Status == ContractStatus.PendingStaffConfirmation ||
                       c.Status == ContractStatus.PendingStudentConfirmation) &&
                      c.EndDate >= today,
                 ct);
-
-            room.ChangeCapacity(request.Capacity.Value, occupied);
         }
 
+        if (request.Capacity is not null)
+            room.ChangeCapacity(request.Capacity.Value, occupied);
+
         if (request.Status is not null)
+        {
+            if (request.Status == RoomStatus.Maintenance && room.Status != RoomStatus.Maintenance && occupied > 0)
+                throw new BusinessRuleException(
+                    $"Không thể chuyển phòng {room.Number} sang bảo trì vì còn {occupied} sinh viên đang ở hoặc đang giữ chỗ.");
             room.SetStatus(request.Status.Value);
+        }
 
         if (request.MonthlyPrice is not null)
             room.ChangeMonthlyPrice(request.MonthlyPrice.Value);
@@ -251,7 +265,8 @@ public class RoomService
     /// </summary>
     public async Task<ContractDto> TransferRoomAsync(
         TransferRoomRequest request,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Guid? actorId = null)
     {
         var useTransaction = _db.Database.IsRelational();
 
@@ -266,6 +281,7 @@ public class RoomService
 
             var contract = await _db.Contracts
                 .Include(c => c.Student)
+                .Include(c => c.Room)
                 .FirstOrDefaultAsync(c => c.Id == request.ContractId, ct)
                 ?? throw new NotFoundException("Không tìm thấy hợp đồng.");
 
@@ -293,8 +309,22 @@ public class RoomService
             targetRoom.EnsureCanAccommodate(targetOccupied);
 
             var previousRoomId = contract.RoomId;
+            var previousRoomNumber = contract.Room?.Number ?? previousRoomId.ToString();
+            var oldPrice = contract.MonthlyPrice;
 
             _db.SetContractRoom(contract, targetRoom.Id);
+            contract.UpdateMonthlyPrice(targetRoom.MonthlyPrice);
+
+            var transferNote = oldPrice != targetRoom.MonthlyPrice
+                ? $"Chuyển từ phòng {previousRoomNumber} sang phòng {targetRoom.Number} ({oldPrice:N0}đ → {targetRoom.MonthlyPrice:N0}đ/tháng)"
+                : $"Chuyển từ phòng {previousRoomNumber} sang phòng {targetRoom.Number}";
+
+            _db.ContractHistories.Add(new ContractHistory(
+                contract,
+                ContractAction.Transferred,
+                actorId,
+                _clock.UtcNow,
+                note: transferNote));
 
             await _db.SaveChangesAsync(ct);
 
@@ -324,8 +354,18 @@ public class RoomService
                     c.StartDate,
                     c.EndDate,
                     c.Status,
-                    c.TerminatedOn))
+                    c.TerminatedOn)
+                {
+                    TerminationReason = c.TerminationReason,
+                    ContractNumber = c.ContractNumber
+                })
                 .FirstAsync(ct);
+        }
+        catch (Exception ex) when (ex is DbUpdateConcurrencyException
+                                   || ex.GetBaseException() is DbException { SqlState: "40001" or "23505" })
+        {
+            throw new BusinessRuleException(
+                "Có người khác vừa thay đổi dữ liệu này. Hãy tải lại trang và thử lại.");
         }
         finally
         {

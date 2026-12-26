@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Plus, Pencil, Search, X } from "lucide-react";
+import { Plus, Pencil, X } from "lucide-react";
 import {
   createStudent,
   getErrorMessage,
@@ -142,15 +142,13 @@ export default function StudentsPage({ onChanged }: StudentsPageProps) {
         </button>
       </div>
 
-      <div className="table-search">
-        <Search size={18} />
-        <input
-          aria-label="Tìm sinh viên"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="Tìm theo mã sinh viên hoặc họ tên..."
-        />
-      </div>
+      <input
+        className="table-search"
+        aria-label="Tìm sinh viên"
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+        placeholder="Tìm theo mã sinh viên hoặc họ tên..."
+      />
 
       {message && <div className="bl-success">{message}</div>}
       {error && (
@@ -169,6 +167,7 @@ export default function StudentsPage({ onChanged }: StudentsPageProps) {
               <tr>
                 <th>Mã sinh viên</th>
                 <th>Họ và tên</th>
+                <th>Phòng đang ở</th>
                 <th>Email</th>
                 <th>Số điện thoại</th>
                 <th>Thao tác</th>
@@ -181,6 +180,30 @@ export default function StudentsPage({ onChanged }: StudentsPageProps) {
                     <strong>{student.studentCode}</strong>
                   </td>
                   <td>{student.fullName}</td>
+                  <td>
+                    {student.roomNumber ? (
+                      <>
+                        <span
+                          className={
+                            student.contractStatus === "Active"
+                              ? "status-pill"
+                              : "status-pill warning"
+                          }
+                        >
+                          {student.building
+                            ? `${student.building} - ${student.roomNumber}`
+                            : student.roomNumber}
+                        </span>
+                        {student.contractStatus && student.contractStatus !== "Active" && (
+                          <div className="muted-text" style={{ fontSize: 12, marginTop: 2 }}>
+                            Chờ xác nhận
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <span className="muted-text">Chưa xếp phòng</span>
+                    )}
+                  </td>
                   <td>{student.email || "—"}</td>
                   <td>{student.phone || "—"}</td>
                   <td>

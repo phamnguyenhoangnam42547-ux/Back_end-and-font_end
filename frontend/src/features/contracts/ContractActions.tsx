@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   getErrorMessage,
   renewContract,
+  staffCancelContract,
   staffConfirmContract,
   terminateContract,
   type Contract,
@@ -20,7 +21,7 @@ interface Props {
 
 /** Nhân viên xác nhận hợp đồng mới; gia hạn hoặc chấm dứt hợp đồng đang hiệu lực. */
 export default function ContractActions({ contract, onChanged, isStaff = false }: Props) {
-  const [mode, setMode] = useState<"renew" | "terminate" | null>(null);
+  const [mode, setMode] = useState<"renew" | "terminate" | "staff-cancel" | null>(null);
   const [years, setYears] = useState(1);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -32,8 +33,9 @@ export default function ContractActions({ contract, onChanged, isStaff = false }
   // API cũng chặn: hợp đồng đã qua ngày kết thúc thì sinh viên phải nộp đơn mới.
   const canRenew = active && contract.endDate >= vietnamToday();
 
-  const open = (next: "renew" | "terminate" | null) => {
+  const open = (next: "renew" | "terminate" | "staff-cancel" | null) => {
     setMode(next);
+    setReason("");
     setError("");
     setMessage("");
   };
@@ -55,7 +57,7 @@ export default function ContractActions({ contract, onChanged, isStaff = false }
 
   return (
     <div className="ct-actions">
-      {isStaff && contract.status === "PendingStaffConfirmation" && (
+      {isStaff && contract.status === "PendingStaffConfirmation" && mode === null && (
         <div className="bl-actions">
           <button
             type="button"
@@ -70,6 +72,52 @@ export default function ContractActions({ contract, onChanged, isStaff = false }
           >
             Xác nhận hợp đồng
           </button>
+          <button
+            type="button"
+            className="bl-btn bl-btn-ghost"
+            disabled={busy}
+            onClick={() => open("staff-cancel")}
+          >
+            Hủy hợp đồng
+          </button>
+        </div>
+      )}
+
+      {mode === "staff-cancel" && (
+        <div className="bl-form">
+          <div className="bl-field bl-field-wide">
+            <label htmlFor="staff-cancel-reason">Lý do hủy (không bắt buộc)</label>
+            <input
+              id="staff-cancel-reason"
+              maxLength={300}
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+            />
+            <small>Hủy hợp đồng sẽ giải phóng ngay chỗ ở trong phòng.</small>
+          </div>
+          <div className="bl-actions">
+            <button
+              type="button"
+              className="bl-btn bl-btn-ghost"
+              disabled={busy}
+              onClick={() => open(null)}
+            >
+              Quay lại
+            </button>
+            <button
+              type="button"
+              className="bl-btn bl-btn-primary"
+              disabled={busy}
+              onClick={() =>
+                void run(
+                  () => staffCancelContract(contract.id, reason.trim() || undefined),
+                  "Đã hủy hợp đồng và giải phóng chỗ ở."
+                )
+              }
+            >
+              Xác nhận hủy
+            </button>
+          </div>
         </div>
       )}
 
