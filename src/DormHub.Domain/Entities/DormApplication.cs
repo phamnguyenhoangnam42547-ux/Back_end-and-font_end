@@ -34,9 +34,9 @@ public class DormApplication
         string? preferredRoomType, string? note, DateOnly today, DateTime submittedAtUtc)
     {
         if (start < today)
-            throw new BusinessRuleException("Application start date cannot be in the past.");
+            throw new BusinessRuleException("Ngày bắt đầu đơn không được ở quá khứ.");
         if (!Enum.IsDefined(term))
-            throw new BusinessRuleException("Stay term must be one or two years.");
+            throw new BusinessRuleException("Thời hạn ở phải là một hoặc hai năm.");
 
         return new DormApplication
         {
@@ -63,7 +63,7 @@ public class DormApplication
         var cleaned = reason?.Trim() ?? string.Empty;
         if (cleaned.Length is < MinRejectReasonLength or > MaxRejectReasonLength)
             throw new BusinessRuleException(
-                $"Reject reason must be {MinRejectReasonLength} to {MaxRejectReasonLength} characters.");
+                $"Lý do từ chối phải từ {MinRejectReasonLength} đến {MaxRejectReasonLength} ký tự.");
 
         Status = ApplicationStatus.Rejected;
         RejectReason = cleaned;
@@ -82,14 +82,14 @@ public class DormApplication
     {
         if (Status != ApplicationStatus.Pending)
             throw new BusinessRuleException(
-                $"Only a pending application can be {action}; this one is {Status}.");
+                $"Chỉ đơn đang chờ duyệt mới có thể {action}; đơn này đang ở trạng thái {Status}.");
     }
 
     private static string? CleanOptional(string? value, int maxLength, string field)
     {
         var cleaned = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
         if (cleaned?.Length > maxLength)
-            throw new BusinessRuleException($"{field} cannot exceed {maxLength} characters.");
+            throw new BusinessRuleException($"{field} không được vượt quá {maxLength} ký tự.");
         return cleaned;
     }
 }

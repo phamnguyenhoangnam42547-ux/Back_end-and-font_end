@@ -43,6 +43,13 @@ public record ContractHistoryDto(ContractAction Action, DateOnly? OldEndDate, Da
     string? PerformedBy, DateTime OccurredAtUtc);
 
 public record RenewContractRequest(DateOnly NewEndDate);
+
+public record ConfirmContractRequest;
+
+public record RejectContractRequest(
+    [StringLength(Contract.MaxTerminationReasonLength)]
+    string? Reason);
+
 public record TerminateContractRequest(
     [StringLength(Contract.MaxTerminationReasonLength, MinimumLength = Contract.MinTerminationReasonLength)]
     string? Reason);

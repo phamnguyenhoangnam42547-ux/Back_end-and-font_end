@@ -21,13 +21,13 @@ public class StudentService
     public async Task<StudentDto> CreateAsync(CreateStudentRequest request, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(request.Password) || request.Password.Length < 6)
-            throw new BusinessRuleException("Password must have at least 6 characters.");
+            throw new BusinessRuleException("Mật khẩu phải có ít nhất 6 ký tự.");
 
         var code = request.StudentCode?.Trim() ?? string.Empty;
         if (await _db.Students.AnyAsync(s => s.StudentCode == code, ct))
-            throw new BusinessRuleException($"Student code {code} already exists.");
+            throw new BusinessRuleException($"Mã sinh viên {code} đã tồn tại.");
         if (await _db.Users.AnyAsync(u => u.Username == code, ct))
-            throw new BusinessRuleException($"Username {code} already exists.");
+            throw new BusinessRuleException($"Tên đăng nhập {code} đã tồn tại.");
 
         var student = new Student(code, request.FullName, request.Email, request.Phone);
         var account = new AppUser(student.StudentCode, _hasher.Hash(request.Password), UserRole.Student, student.Id);
@@ -53,7 +53,7 @@ public class StudentService
     public async Task<StudentDto> GetAsync(Guid id, CancellationToken ct = default)
     {
         var student = await _db.Students.FirstOrDefaultAsync(s => s.Id == id, ct)
-            ?? throw new NotFoundException("Student not found.");
+            ?? throw new NotFoundException("Không tìm thấy sinh viên.");
         return ToDto(student);
     }
 
@@ -61,14 +61,14 @@ public class StudentService
     {
         var trimmed = code.Trim();
         var student = await _db.Students.FirstOrDefaultAsync(s => s.StudentCode == trimmed, ct)
-            ?? throw new NotFoundException("Student not found.");
+            ?? throw new NotFoundException("Không tìm thấy sinh viên.");
         return ToDto(student);
     }
 
     public async Task<StudentDto> UpdateAsync(Guid id, UpdateStudentRequest request, CancellationToken ct = default)
     {
         var student = await _db.Students.FirstOrDefaultAsync(s => s.Id == id, ct)
-            ?? throw new NotFoundException("Student not found.");
+            ?? throw new NotFoundException("Không tìm thấy sinh viên.");
 
         student.Update(request.FullName, request.Email, request.Phone);
         await _db.SaveChangesAsync(ct);

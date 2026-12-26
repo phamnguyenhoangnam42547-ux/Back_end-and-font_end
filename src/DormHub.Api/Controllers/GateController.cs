@@ -38,7 +38,7 @@ public class GateController : ControllerBase
     [Authorize(Roles = "Student")]
     public async Task<ActionResult<GateAccessCodeDto>> MyQr(CancellationToken ct)
     {
-        var studentId = User.StudentId() ?? throw new DormHub.Domain.Common.ForbiddenException("Student account required.");
+        var studentId = User.StudentId() ?? throw new DormHub.Domain.Common.ForbiddenException("Yêu cầu tài khoản sinh viên.");
         return Ok(await _gate.GetMyAccessCodeAsync(studentId, ct));
     }
 }

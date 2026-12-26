@@ -15,7 +15,7 @@ public class Student
     public Student(string studentCode, string fullName, string? email, string? phone)
     {
         if (string.IsNullOrWhiteSpace(studentCode))
-            throw new BusinessRuleException("Student code is required.");
+            throw new BusinessRuleException("Mã sinh viên là bắt buộc.");
 
         StudentCode = studentCode.Trim();
         Update(fullName, email, phone);
@@ -24,7 +24,7 @@ public class Student
     public void Update(string fullName, string? email, string? phone)
     {
         if (string.IsNullOrWhiteSpace(fullName))
-            throw new BusinessRuleException("Full name is required.");
+            throw new BusinessRuleException("Họ tên là bắt buộc.");
 
         FullName = fullName.Trim();
         Email = string.IsNullOrWhiteSpace(email) ? null : email.Trim();

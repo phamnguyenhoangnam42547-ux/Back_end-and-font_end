@@ -17,9 +17,9 @@ public class AppUser
     public AppUser(string username, string passwordHash, UserRole role, Guid? studentId = null)
     {
         if (string.IsNullOrWhiteSpace(username))
-            throw new BusinessRuleException("Username is required.");
+            throw new BusinessRuleException("Tên đăng nhập là bắt buộc.");
         if (role == UserRole.Student && studentId is null)
-            throw new BusinessRuleException("A student account must be linked to a student.");
+            throw new BusinessRuleException("Tài khoản sinh viên phải được liên kết với một sinh viên.");
 
         Username = username.Trim();
         PasswordHash = passwordHash;

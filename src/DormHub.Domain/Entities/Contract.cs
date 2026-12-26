@@ -1,3 +1,4 @@
+
 using DormHub.Domain.Common;
 
 namespace DormHub.Domain.Entities;
@@ -7,42 +8,73 @@ public class Contract
     public const int MinimumDurationDays = 30;
     public const int MinTerminationReasonLength = 5;
     public const int MaxTerminationReasonLength = 300;
+
     private const int VietnamUtcOffsetHours = 7;
 
     public Guid Id { get; private set; } = Guid.NewGuid();
 
-    /// <summary>Number printed on the paper contract, for example HD-2026-0001.</summary>
     public string ContractNumber { get; private set; } = string.Empty;
     public DateOnly SignedOn { get; private set; }
 
-    /// <summary>Room fee agreed when signing; later price changes of the room do not alter it.</summary>
     public decimal MonthlyPrice { get; private set; }
+
     public Guid StudentId { get; private set; }
     public Student? Student { get; private set; }
+
     public Guid RoomId { get; private set; }
     public Room? Room { get; private set; }
+
     public DateOnly StartDate { get; private set; }
     public DateOnly EndDate { get; private set; }
-    public ContractStatus Status { get; private set; } = ContractStatus.Active;
+
+    public ContractStatus Status { get; private set; }
+        = ContractStatus.PendingStaffConfirmation;
+
     public DateOnly? TerminatedOn { get; private set; }
     public string? TerminationReason { get; private set; }
 
+    // Thời điểm nhân viên xác nhận hợp đồng.
+    public DateTime? StaffConfirmedAtUtc { get; private set; }
+
+    // Thời điểm sinh viên đồng ý hợp đồng.
+    public DateTime? StudentConfirmedAtUtc { get; private set; }
+
+    // Thời điểm sinh viên từ chối hợp đồng.
+    public DateTime? RejectedAtUtc { get; private set; }
+
+    // Lý do sinh viên từ chối.
+    public string? RejectionReason { get; private set; }
+
     private Contract() { }
 
-    public static Contract Create(Guid studentId, Guid roomId, DateOnly start, DateOnly end, DateOnly today,
-        string contractNumber, decimal monthlyPrice)
+    public static Contract Create(
+        Guid studentId,
+        Guid roomId,
+        DateOnly start,
+        DateOnly end,
+        DateOnly today,
+        string contractNumber,
+        decimal monthlyPrice)
     {
         if (end <= start)
-            throw new BusinessRuleException("Contract end date must be after the start date.");
+            throw new BusinessRuleException(
+                "Ngày kết thúc hợp đồng phải sau ngày bắt đầu.");
+
         if (end.DayNumber - start.DayNumber < MinimumDurationDays)
-            throw new BusinessRuleException($"Contract must last at least {MinimumDurationDays} days.");
+            throw new BusinessRuleException(
+                $"Hợp đồng phải kéo dài ít nhất {MinimumDurationDays} ngày.");
+
         if (end < today)
-            throw new BusinessRuleException("Contract end date is already in the past.");
+            throw new BusinessRuleException(
+                "Ngày kết thúc hợp đồng đã ở quá khứ.");
 
         if (string.IsNullOrWhiteSpace(contractNumber))
-            throw new BusinessRuleException("Contract number is required.");
+            throw new BusinessRuleException(
+                "Số hợp đồng là bắt buộc.");
+
         if (monthlyPrice < 0)
-            throw new BusinessRuleException("Contract price cannot be negative.");
+            throw new BusinessRuleException(
+                "Giá hợp đồng không được âm.");
 
         return new Contract
         {
@@ -52,51 +84,134 @@ public class Contract
             StudentId = studentId,
             RoomId = roomId,
             StartDate = start,
-            EndDate = end
+            EndDate = end,
+            Status = ContractStatus.PendingStaffConfirmation
         };
     }
 
-    public static string NumberPrefix(int year) => $"HD-{year}-";
+    public static string NumberPrefix(int year) =>
+        $"HD-{year}-";
 
-    /// <summary>Builds the contract number, for example (2026, 1) gives HD-2026-0001.</summary>
-    public static string FormatNumber(int year, int sequence) => $"{NumberPrefix(year)}{sequence:0000}";
+    public static string FormatNumber(int year, int sequence) =>
+        $"{NumberPrefix(year)}{sequence:0000}";
 
-    /// <summary>Length in whole months, or null when the period is not an exact number of months.</summary>
     public static int? WholeMonths(DateOnly start, DateOnly end)
     {
-        var months = (end.Year - start.Year) * 12 + end.Month - start.Month;
-        return months > 0 && start.AddMonths(months) == end ? months : null;
+        var months =
+            (end.Year - start.Year) * 12 + end.Month - start.Month;
+
+        return months > 0 && start.AddMonths(months) == end
+            ? months
+            : null;
     }
 
+    /// <summary>
+    /// Kiểm tra hợp đồng có đang giữ chỗ trong phòng hay không.
+    /// Bao gồm hợp đồng đang chờ xác nhận, kể cả khi chưa đến ngày bắt đầu.
+    /// </summary>
+    public bool HoldsRoomCapacityOn(DateOnly date) =>
+        (Status is ContractStatus.Active
+            or ContractStatus.PendingStaffConfirmation
+            or ContractStatus.PendingStudentConfirmation)
+        && EndDate >= date;
+
+    /// <summary>
+    /// Hợp đồng có hiệu lực thực tế.
+    /// Chỉ hợp đồng Active mới được xem là có hiệu lực.
+    /// </summary>
     public bool IsInEffectOn(DateOnly date) =>
-        Status == ContractStatus.Active && date >= StartDate && date <= EndDate;
+        Status == ContractStatus.Active &&
+        date >= StartDate &&
+        date <= EndDate;
+
+    /// <summary>
+    /// Nhân viên xác nhận hợp đồng.
+    /// Chỉ được xác nhận khi hợp đồng đang chờ nhân viên.
+    /// </summary>
+    public void ConfirmByStaff(DateTime utcNow)
+    {
+        if (Status != ContractStatus.PendingStaffConfirmation)
+            throw new BusinessRuleException(
+                "Chỉ hợp đồng chờ nhân viên xác nhận mới được nhân viên xác nhận.");
+
+        StaffConfirmedAtUtc = utcNow;
+        Status = ContractStatus.PendingStudentConfirmation;
+    }
+
+    /// <summary>
+    /// Sinh viên đồng ý hợp đồng.
+    /// Hợp đồng chỉ có hiệu lực sau bước này.
+    /// </summary>
+    public void ConfirmByStudent(DateTime utcNow)
+    {
+        if (Status != ContractStatus.PendingStudentConfirmation)
+            throw new BusinessRuleException(
+                "Chỉ hợp đồng chờ sinh viên xác nhận mới được sinh viên đồng ý.");
+
+        StudentConfirmedAtUtc = utcNow;
+        Status = ContractStatus.Active;
+    }
+
+    /// <summary>
+    /// Sinh viên từ chối hợp đồng.
+    /// </summary>
+    public void RejectByStudent(
+        DateTime utcNow,
+        string? reason = null)
+    {
+        if (Status != ContractStatus.PendingStudentConfirmation)
+            throw new BusinessRuleException(
+                "Chỉ hợp đồng chờ sinh viên xác nhận mới được từ chối.");
+
+        var cleaned = string.IsNullOrWhiteSpace(reason)
+            ? null
+            : reason.Trim();
+
+        if (cleaned?.Length > MaxTerminationReasonLength)
+            throw new BusinessRuleException(
+                $"Lý do từ chối không được vượt quá {MaxTerminationReasonLength} ký tự.");
+
+        RejectionReason = cleaned;
+        RejectedAtUtc = utcNow;
+        Status = ContractStatus.Rejected;
+    }
 
     public void Terminate(DateOnly today, string? reason = null)
     {
         if (Status != ContractStatus.Active)
-            throw new BusinessRuleException("Only an active contract can be terminated.");
-        var cleaned = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
-        if (cleaned?.Length is < MinTerminationReasonLength or > MaxTerminationReasonLength)
             throw new BusinessRuleException(
-                $"Termination reason must be {MinTerminationReasonLength} to {MaxTerminationReasonLength} characters.");
+                "Chỉ hợp đồng đang hiệu lực mới được chấm dứt.");
+
+        var cleaned = string.IsNullOrWhiteSpace(reason)
+            ? null
+            : reason.Trim();
+
+        if (cleaned?.Length is < MinTerminationReasonLength
+            or > MaxTerminationReasonLength)
+        {
+            throw new BusinessRuleException(
+                $"Lý do chấm dứt phải từ {MinTerminationReasonLength} đến {MaxTerminationReasonLength} ký tự.");
+        }
 
         Status = ContractStatus.Terminated;
         TerminatedOn = today;
         TerminationReason = cleaned;
     }
 
-    /// <summary>
-    /// Extends the contract. A contract whose end date has passed cannot be renewed,
-    /// because its bed may already belong to someone else; the student applies again.
-    /// </summary>
     public void Renew(DateOnly newEndDate, DateOnly today)
     {
         if (Status != ContractStatus.Active)
-            throw new BusinessRuleException("Only an active contract can be renewed.");
+            throw new BusinessRuleException(
+                "Chỉ hợp đồng đang hiệu lực mới được gia hạn.");
+
         if (EndDate < today)
-            throw new BusinessRuleException("This contract has already ended; the student must submit a new application.");
+            throw new BusinessRuleException(
+                "Hợp đồng này đã kết thúc; sinh viên phải nộp đơn đăng ký mới.");
+
         if (newEndDate <= EndDate)
-            throw new BusinessRuleException("New end date must be later than the current end date.");
+            throw new BusinessRuleException(
+                "Ngày kết thúc mới phải sau ngày kết thúc hiện tại.");
+
         EndDate = newEndDate;
     }
 
@@ -106,7 +221,12 @@ public class Contract
             Status = ContractStatus.Expired;
     }
 
-    /// <summary>The gate QR code of this contract stops working at the end of the last contract day (Vietnam time).</summary>
+    /// <summary>
+    /// QR code expires at the end of the last contract day (Vietnam time).
+    /// </summary>
     public DateTime QrExpiresAtUtc() =>
-        DateTime.SpecifyKind(EndDate.ToDateTime(TimeOnly.MaxValue).AddHours(-VietnamUtcOffsetHours), DateTimeKind.Utc);
+        DateTime.SpecifyKind(
+            EndDate.ToDateTime(TimeOnly.MaxValue)
+                .AddHours(-VietnamUtcOffsetHours),
+            DateTimeKind.Utc);
 }

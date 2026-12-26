@@ -37,13 +37,17 @@ public class AppDbContext : DbContext, IAppDbContext
     public void SetContractRoom(Contract contract, Guid targetRoomId) =>
         Entry(contract).Property(c => c.RoomId).CurrentValue = targetRoomId;
 
-    public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    public override async Task<int> SaveChangesAsync(
+        CancellationToken cancellationToken = default)
     {
         var shouldInvalidateVacantCache = await RoomAndGateSyncHook.BeforeSaveAsync(
             this, _clock, _qr, cancellationToken);
+
         var saved = await base.SaveChangesAsync(cancellationToken);
+
         if (shouldInvalidateVacantCache && _vacantRoomCache is not null)
             await _vacantRoomCache.InvalidateAsync(cancellationToken);
+
         return saved;
     }
 
@@ -56,7 +60,9 @@ public class AppDbContext : DbContext, IAppDbContext
             e.Property(x => x.Name).HasMaxLength(100).IsRequired();
             e.Property(x => x.Address).HasMaxLength(250);
             e.HasIndex(x => x.Name).IsUnique();
-            e.HasMany(x => x.Rooms).WithOne(r => r.Building).HasForeignKey(r => r.BuildingId);
+            e.HasMany(x => x.Rooms)
+                .WithOne(r => r.Building)
+                .HasForeignKey(r => r.BuildingId);
         });
 
         b.Entity<Room>(e =>
@@ -86,14 +92,29 @@ public class AppDbContext : DbContext, IAppDbContext
         {
             e.ToTable("dorm_applications");
             e.HasKey(x => x.Id);
-            e.Property(x => x.PreferredRoomType).HasMaxLength(DormApplication.MaxRoomTypeLength);
-            e.Property(x => x.Note).HasMaxLength(DormApplication.MaxNoteLength);
-            e.Property(x => x.RejectReason).HasMaxLength(DormApplication.MaxRejectReasonLength);
-            // Concurrency token: two people cannot both process the same pending application.
-            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20).IsConcurrencyToken();
-            e.HasOne(x => x.Student).WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
-            // Database-level guard: at most one Pending application per student.
-            e.HasIndex(x => x.StudentId).IsUnique().HasFilter("\"Status\" = 'Pending'");
+            e.Property(x => x.PreferredRoomType)
+                .HasMaxLength(DormApplication.MaxRoomTypeLength);
+            e.Property(x => x.Note)
+                .HasMaxLength(DormApplication.MaxNoteLength);
+            e.Property(x => x.RejectReason)
+                .HasMaxLength(DormApplication.MaxRejectReasonLength);
+
+            // Concurrency token: prevents two people from processing
+            // the same pending application simultaneously.
+            e.Property(x => x.Status)
+                .HasConversion<string>()
+                .HasMaxLength(20)
+                .IsConcurrencyToken();
+
+            e.HasOne(x => x.Student)
+                .WithMany()
+                .HasForeignKey(x => x.StudentId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            // At most one pending application per student.
+            e.HasIndex(x => x.StudentId)
+                .IsUnique()
+                .HasFilter("\"Status\" = 'Pending'");
         });
 
         b.Entity<Contract>(e =>
@@ -103,12 +124,35 @@ public class AppDbContext : DbContext, IAppDbContext
             e.Property(x => x.ContractNumber).HasMaxLength(20);
             e.HasIndex(x => x.ContractNumber).IsUnique();
             e.Property(x => x.MonthlyPrice).HasPrecision(18, 0);
-            e.Property(x => x.TerminationReason).HasMaxLength(Contract.MaxTerminationReasonLength);
-            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
-            e.HasOne(x => x.Student).WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
-            e.HasOne(x => x.Room).WithMany().HasForeignKey(x => x.RoomId).OnDelete(DeleteBehavior.Restrict);
-            // Database-level guard: at most one Active contract per student.
-            e.HasIndex(x => x.StudentId).IsUnique().HasFilter("\"Status\" = 'Active'");
+
+            e.Property(x => x.TerminationReason)
+                .HasMaxLength(Contract.MaxTerminationReasonLength);
+
+            e.Property(x => x.RejectionReason)
+                .HasMaxLength(Contract.MaxTerminationReasonLength);
+
+            // Concurrency token: prevents conflicting contract state transitions.
+            e.Property(x => x.Status)
+                .HasConversion<string>()
+                .HasMaxLength(40)
+                .IsConcurrencyToken();
+
+            e.HasOne(x => x.Student)
+                .WithMany()
+                .HasForeignKey(x => x.StudentId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            e.HasOne(x => x.Room)
+                .WithMany()
+                .HasForeignKey(x => x.RoomId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            // At most one active or pending contract per student.
+            e.HasIndex(x => x.StudentId)
+                .IsUnique()
+                .HasFilter(
+                    "\"Status\" IN ('Active', 'PendingStaffConfirmation', 'PendingStudentConfirmation')");
+
             e.HasIndex(x => x.RoomId);
         });
 
@@ -117,8 +161,13 @@ public class AppDbContext : DbContext, IAppDbContext
             e.ToTable("contract_histories");
             e.HasKey(x => x.Id);
             e.Property(x => x.Action).HasConversion<string>().HasMaxLength(20);
-            e.Property(x => x.Note).HasMaxLength(Contract.MaxTerminationReasonLength);
-            e.HasOne(x => x.Contract).WithMany().HasForeignKey(x => x.ContractId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.Note)
+                .HasMaxLength(Contract.MaxTerminationReasonLength);
+
+            e.HasOne(x => x.Contract)
+                .WithMany()
+                .HasForeignKey(x => x.ContractId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         b.Entity<Invoice>(e =>
@@ -132,7 +181,12 @@ public class AppDbContext : DbContext, IAppDbContext
             e.Property(x => x.WaterAmount).HasPrecision(18, 0);
             e.Property(x => x.RoomFee).HasPrecision(18, 0);
             e.Property(x => x.TotalAmount).HasPrecision(18, 0);
-            e.HasOne(x => x.Contract).WithMany().HasForeignKey(x => x.ContractId).OnDelete(DeleteBehavior.Restrict);
+
+            e.HasOne(x => x.Contract)
+                .WithMany()
+                .HasForeignKey(x => x.ContractId)
+                .OnDelete(DeleteBehavior.Restrict);
+
             e.HasIndex(x => new { x.ContractId, x.Month, x.Year }).IsUnique();
         });
 
@@ -146,7 +200,12 @@ public class AppDbContext : DbContext, IAppDbContext
             e.Property(x => x.PreviousWater).HasPrecision(18, 2);
             e.Property(x => x.ElectricReading).HasPrecision(18, 2);
             e.Property(x => x.WaterReading).HasPrecision(18, 2);
-            e.HasOne(x => x.Room).WithMany().HasForeignKey(x => x.RoomId).OnDelete(DeleteBehavior.Restrict);
+
+            e.HasOne(x => x.Room)
+                .WithMany()
+                .HasForeignKey(x => x.RoomId)
+                .OnDelete(DeleteBehavior.Restrict);
+
             // One reading per room per month.
             e.HasIndex(x => new { x.RoomId, x.Month, x.Year }).IsUnique();
         });
@@ -166,7 +225,12 @@ public class AppDbContext : DbContext, IAppDbContext
             e.ToTable("gate_access_codes");
             e.HasKey(x => x.Id);
             e.Property(x => x.Token).HasMaxLength(500).IsRequired();
-            e.HasOne(x => x.Contract).WithMany().HasForeignKey(x => x.ContractId).OnDelete(DeleteBehavior.Restrict);
+
+            e.HasOne(x => x.Contract)
+                .WithMany()
+                .HasForeignKey(x => x.ContractId)
+                .OnDelete(DeleteBehavior.Restrict);
+
             e.HasIndex(x => x.ContractId).IsUnique();
         });
 

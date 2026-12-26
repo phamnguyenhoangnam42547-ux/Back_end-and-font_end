@@ -67,5 +67,5 @@ public class ApplicationsController : ControllerBase
         Ok(await _applications.RejectAsync(id, User.UserId(), request.Reason, ct));
 
     private Guid CurrentStudentId() =>
-        User.StudentId() ?? throw new ForbiddenException("This account is not linked to a student.");
+        User.StudentId() ?? throw new ForbiddenException("Tài khoản này chưa được liên kết với sinh viên.");
 }

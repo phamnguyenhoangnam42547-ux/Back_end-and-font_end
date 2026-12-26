@@ -1,3 +1,4 @@
+
 namespace DormHub.Domain;
 
 public enum UserRole
@@ -17,7 +18,10 @@ public enum ContractStatus
 {
     Active = 1,
     Expired = 2,
-    Terminated = 3
+    Terminated = 3,
+    PendingStaffConfirmation = 4,
+    PendingStudentConfirmation = 5,
+    Rejected = 6
 }
 
 public enum InvoiceStatus
@@ -31,7 +35,10 @@ public enum ContractAction
     Created = 1,
     Renewed = 2,
     Terminated = 3,
-    Expired = 4
+    Expired = 4,
+    StaffConfirmed = 5,
+    StudentConfirmed = 6,
+    StudentRejected = 7
 }
 
 /// <summary>How long a student registers to stay. The value is the number of months.</summary>

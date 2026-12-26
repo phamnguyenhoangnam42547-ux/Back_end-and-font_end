@@ -1,3 +1,4 @@
+
 using Microsoft.EntityFrameworkCore;
 
 namespace DormHub.Infrastructure.Persistence;
@@ -13,7 +14,41 @@ public static class SchemaUpgrades
         ALTER TABLE contracts ADD COLUMN IF NOT EXISTS "TerminationReason" character varying(300);
         """;
 
-    /// <summary>Existing contracts get a number per start year and the current price of their room.</summary>
+    private const string AddContractConfirmationColumns = """
+        ALTER TABLE contracts
+            ADD COLUMN IF NOT EXISTS "StaffConfirmedAtUtc" timestamp with time zone;
+
+        ALTER TABLE contracts
+            ADD COLUMN IF NOT EXISTS "StudentConfirmedAtUtc" timestamp with time zone;
+
+        ALTER TABLE contracts
+            ADD COLUMN IF NOT EXISTS "RejectedAtUtc" timestamp with time zone;
+
+        ALTER TABLE contracts
+            ADD COLUMN IF NOT EXISTS "RejectionReason" character varying(300);
+
+        ALTER TABLE contracts
+            ALTER COLUMN "Status" TYPE character varying(40);
+        """;
+
+    private const string UpdateContractStudentUniqueIndex = """
+        CREATE UNIQUE INDEX IF NOT EXISTS "IX_contracts_StudentId_New"
+            ON contracts ("StudentId")
+            WHERE "Status" IN (
+                'Active',
+                'PendingStaffConfirmation',
+                'PendingStudentConfirmation'
+            );
+
+        DROP INDEX IF EXISTS "IX_contracts_StudentId";
+
+        ALTER INDEX "IX_contracts_StudentId_New"
+            RENAME TO "IX_contracts_StudentId";
+        """;
+
+    /// <summary>
+    /// Existing contracts get a number per start year and the current price of their room.
+    /// </summary>
     private const string AddContractDocumentColumns = """
         ALTER TABLE contracts ADD COLUMN IF NOT EXISTS "ContractNumber" character varying(20);
         ALTER TABLE contracts ADD COLUMN IF NOT EXISTS "SignedOn" date;
@@ -33,7 +68,9 @@ public static class SchemaUpgrades
         CREATE UNIQUE INDEX IF NOT EXISTS "IX_contracts_ContractNumber" ON contracts ("ContractNumber");
         """;
 
-    /// <summary>Contracts made before this table existed start with an empty history.</summary>
+    /// <summary>
+    /// Contracts made before this table existed start with an empty history.
+    /// </summary>
     private const string CreateContractHistories = """
         CREATE TABLE IF NOT EXISTS contract_histories (
             "Id" uuid NOT NULL,
@@ -105,14 +142,35 @@ public static class SchemaUpgrades
             ON gate_access_codes ("ContractId");
         """;
 
-    public static async Task ApplyAsync(AppDbContext db, CancellationToken ct = default)
+    public static async Task ApplyAsync(
+        AppDbContext db,
+        CancellationToken ct = default)
     {
-        if (!db.Database.IsRelational()) return;
-        await db.Database.ExecuteSqlRawAsync(AddContractTerminationReason, ct);
-        await db.Database.ExecuteSqlRawAsync(AddContractDocumentColumns, ct);
-        await db.Database.ExecuteSqlRawAsync(CreateContractHistories, ct);
-        await db.Database.ExecuteSqlRawAsync(CreateDormApplications, ct);
-        await db.Database.ExecuteSqlRawAsync(CreateUtilityReadings, ct);
-        await db.Database.ExecuteSqlRawAsync(CreateGateAccessCodes, ct);
+        if (!db.Database.IsRelational())
+            return;
+
+        await db.Database.ExecuteSqlRawAsync(
+            AddContractTerminationReason, ct);
+
+        await db.Database.ExecuteSqlRawAsync(
+            AddContractDocumentColumns, ct);
+
+        await db.Database.ExecuteSqlRawAsync(
+            AddContractConfirmationColumns, ct);
+
+        await db.Database.ExecuteSqlRawAsync(
+            UpdateContractStudentUniqueIndex, ct);
+
+        await db.Database.ExecuteSqlRawAsync(
+            CreateContractHistories, ct);
+
+        await db.Database.ExecuteSqlRawAsync(
+            CreateDormApplications, ct);
+
+        await db.Database.ExecuteSqlRawAsync(
+            CreateUtilityReadings, ct);
+
+        await db.Database.ExecuteSqlRawAsync(
+            CreateGateAccessCodes, ct);
     }
 }

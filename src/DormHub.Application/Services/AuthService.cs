@@ -22,7 +22,7 @@ public class AuthService
     {
         var user = await _db.Users.FirstOrDefaultAsync(u => u.Username == request.Username, ct);
         if (user is null || !_hasher.Verify(request.Password, user.PasswordHash))
-            throw new AuthenticationFailedException("Invalid username or password.");
+            throw new AuthenticationFailedException("Sai tên đăng nhập hoặc mật khẩu.");
 
         var (token, expires) = _tokens.CreateAccessToken(user);
         return new LoginResponse(token, expires, user.Role.ToString(), user.StudentId);

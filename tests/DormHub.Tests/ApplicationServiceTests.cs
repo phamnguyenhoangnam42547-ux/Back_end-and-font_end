@@ -1,3 +1,4 @@
+
 using DormHub.Application.Dtos;
 using DormHub.Domain;
 using DormHub.Domain.Common;
@@ -35,7 +36,7 @@ public class ApplicationServiceTests
         await SubmitAsync(student.Id);
 
         var ex = await Assert.ThrowsAsync<BusinessRuleException>(() => SubmitAsync(student.Id));
-        Assert.Contains("pending application", ex.Message);
+        Assert.Contains("đang chờ duyệt", ex.Message);
     }
 
     [Fact]
@@ -46,10 +47,23 @@ public class ApplicationServiceTests
         var contract = await _f.AssignAsync(student.Id, room.Id);
 
         var ex = await Assert.ThrowsAsync<BusinessRuleException>(() => SubmitAsync(student.Id));
-        Assert.Contains("active contract", ex.Message);
+        Assert.Contains("đang hiệu lực", ex.Message);
 
         await _f.Contracts.TerminateAsync(contract.Id);
         Assert.Equal(ApplicationStatus.Pending, (await SubmitAsync(student.Id)).Status);
+    }
+
+    [Fact]
+    public async Task Submit_WithContractAwaitingConfirmation_IsRejected()
+    {
+        var room = await _f.AddRoomAsync();
+        var student = await _f.AddStudentAsync("SV001");
+        // Đơn đã duyệt nhưng hợp đồng chưa được hai bên xác nhận: vẫn không được nộp đơn mới.
+        await _f.Contracts.CreateAsync(new CreateContractRequest(
+            student.Id, room.Id, _f.Today.AddDays(1), _f.Today.AddMonths(6)));
+
+        var ex = await Assert.ThrowsAsync<BusinessRuleException>(() => SubmitAsync(student.Id));
+        Assert.Contains("đang chờ xác nhận", ex.Message);
     }
 
     [Fact]
@@ -93,7 +107,7 @@ public class ApplicationServiceTests
     }
 
     [Fact]
-    public async Task Approve_CreatesActiveContractForRequestedPeriod()
+    public async Task Approve_CreatesPendingStaffConfirmationContractForRequestedPeriod()
     {
         var room = await _f.AddRoomAsync(1);
         var student = await _f.AddStudentAsync("SV001");
@@ -101,9 +115,10 @@ public class ApplicationServiceTests
 
         var contract = await _f.Applications.ApproveAsync(app.Id, Guid.NewGuid(), room.Id);
 
-        Assert.Equal(ContractStatus.Active, contract.Status);
+        Assert.Equal(ContractStatus.PendingStaffConfirmation, contract.Status);
         Assert.Equal((student.Id, room.Id), (contract.StudentId, contract.RoomId));
         Assert.Equal((app.StartDate, app.EndDate), (contract.StartDate, contract.EndDate));
+
         var approved = await _f.Applications.GetAsync(app.Id, null);
         Assert.Equal(ApplicationStatus.Approved, approved.Status);
         Assert.NotNull(approved.ReviewedAtUtc);
@@ -119,11 +134,12 @@ public class ApplicationServiceTests
 
         var ex = await Assert.ThrowsAsync<BusinessRuleException>(
             () => _f.Applications.ApproveAsync(app.Id, Guid.NewGuid(), full.Id));
-        Assert.Contains("full", ex.Message);
+        Assert.Contains("đầy", ex.Message);
         Assert.Equal(ApplicationStatus.Pending, (await _f.Applications.GetAsync(app.Id, null)).Status);
 
         var contract = await _f.Applications.ApproveAsync(app.Id, Guid.NewGuid(), free.Id);
         Assert.Equal(free.Id, contract.RoomId);
+        Assert.Equal(ContractStatus.PendingStaffConfirmation, contract.Status);
     }
 
     [Fact]
@@ -136,7 +152,7 @@ public class ApplicationServiceTests
 
         var ex = await Assert.ThrowsAsync<BusinessRuleException>(
             () => _f.Applications.ApproveAsync(app.Id, Guid.NewGuid(), room.Id));
-        Assert.Contains("Only a pending application", ex.Message);
+        Assert.Contains("Chỉ đơn đang chờ duyệt", ex.Message);
         Assert.Single(await _f.Contracts.ListAsync(null, student.Id));
     }
 

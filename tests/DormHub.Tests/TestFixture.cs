@@ -80,6 +80,22 @@ public class TestFixture
         return student;
     }
 
-    public Task<ContractDto> AssignAsync(Guid studentId, Guid roomId, int months = 6) =>
-        Contracts.CreateAsync(new CreateContractRequest(studentId, roomId, Today, Today.AddMonths(months)));
+    public async Task<ContractDto> AssignAsync(
+    Guid studentId,
+    Guid roomId,
+    int months = 6)
+    {
+        var contract = await Contracts.CreateAsync(
+            new CreateContractRequest(
+                studentId,
+                roomId,
+                Today,
+                Today.AddMonths(months)));
+
+        await Contracts.ConfirmByStaffAsync(contract.Id);
+
+        return await Contracts.ConfirmByStudentAsync(
+            contract.Id,
+            studentId);
+    }
 }

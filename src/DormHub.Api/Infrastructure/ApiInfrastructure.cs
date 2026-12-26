@@ -42,7 +42,7 @@ public class ExceptionHandlingMiddleware
             {
                 Status = status,
                 Title = title,
-                Detail = status == 500 ? "An unexpected error occurred." : ex.Message
+                Detail = status == 500 ? "Đã xảy ra lỗi không mong muốn." : ex.Message
             });
         }
     }
@@ -58,7 +58,7 @@ public static class ClaimsExtensions
     public static Guid UserId(this ClaimsPrincipal user) =>
         Guid.TryParse(user.FindFirstValue("sub"), out var id)
             ? id
-            : throw new AuthenticationFailedException("The access token has no account id.");
+            : throw new AuthenticationFailedException("Token đăng nhập không có mã tài khoản.");
 }
 
 /// <summary>Marks contracts past their end date as Expired once an hour.</summary>

@@ -50,9 +50,23 @@ public class GateQrTests
         db.Rooms.Add(room);
         db.Students.Add(student);
         await db.SaveChangesAsync();
-
         var today = ((DormHub.Application.Abstractions.IClock)clock).Today;
-        var contract = await contracts.CreateAsync(new CreateContractRequest(student.Id, room.Id, today, today.AddMonths(months)));
+
+        var contract = await contracts.CreateAsync(
+            new CreateContractRequest(
+                student.Id,
+                room.Id,
+                today,
+                today.AddMonths(months)));
+
+        // Staff confirms the contract first.
+        await contracts.ConfirmByStaffAsync(contract.Id);
+
+// Student confirms their own contract.
+        contract = await contracts.ConfirmByStudentAsync(
+            contract.Id,
+            student.Id);
+
         return (room, student, contract);
     }
 

@@ -19,7 +19,7 @@ public static class BillingCalculator
 
     public static decimal ElectricityAmount(decimal kwh)
     {
-        if (kwh < 0) throw new BusinessRuleException("Electric consumption cannot be negative.");
+        if (kwh < 0) throw new BusinessRuleException("Lượng điện tiêu thụ không được âm.");
 
         decimal remaining = kwh, lower = 0m, total = 0m;
         foreach (var (upTo, price) in ElectricTiers)
@@ -36,7 +36,7 @@ public static class BillingCalculator
 
     public static decimal WaterAmount(decimal m3)
     {
-        if (m3 < 0) throw new BusinessRuleException("Water consumption cannot be negative.");
+        if (m3 < 0) throw new BusinessRuleException("Lượng nước tiêu thụ không được âm.");
         return m3 * WaterPricePerM3;
     }
 }

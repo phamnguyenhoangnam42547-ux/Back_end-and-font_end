@@ -25,9 +25,9 @@ public class Invoice
         decimal electricAmount, decimal waterAmount, decimal roomFee, DateOnly dueDate)
     {
         if (month is < 1 or > 12)
-            throw new BusinessRuleException("Month must be between 1 and 12.");
+            throw new BusinessRuleException("Tháng phải từ 1 đến 12.");
         if (kwhShare < 0 || m3Share < 0)
-            throw new BusinessRuleException("Consumption cannot be negative.");
+            throw new BusinessRuleException("Lượng tiêu thụ không được âm.");
 
         return new Invoice
         {
@@ -47,7 +47,7 @@ public class Invoice
     public void MarkPaid(DateTime utcNow)
     {
         if (Status == InvoiceStatus.Paid)
-            throw new BusinessRuleException("Invoice is already paid.");
+            throw new BusinessRuleException("Hóa đơn đã được thanh toán.");
         Status = InvoiceStatus.Paid;
         PaidAtUtc = utcNow;
     }

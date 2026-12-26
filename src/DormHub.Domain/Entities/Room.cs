@@ -22,11 +22,11 @@ public class Room
     public Room(Guid buildingId, string number, int capacity, decimal monthlyPrice)
     {
         if (string.IsNullOrWhiteSpace(number))
-            throw new BusinessRuleException("Room number is required.");
+            throw new BusinessRuleException("Số phòng là bắt buộc.");
         if (capacity <= 0)
-            throw new BusinessRuleException("Room capacity must be greater than zero.");
+            throw new BusinessRuleException("Sức chứa phòng phải lớn hơn 0.");
         if (monthlyPrice < 0)
-            throw new BusinessRuleException("Room price cannot be negative.");
+            throw new BusinessRuleException("Giá phòng không được âm.");
 
         BuildingId = buildingId;
         Number = number.Trim();
@@ -42,9 +42,9 @@ public class Room
     public void EnsureCanAccommodate(int currentOccupants)
     {
         if (Status == RoomStatus.Maintenance)
-            throw new BusinessRuleException($"Room {Number} is under maintenance.");
+            throw new BusinessRuleException($"Phòng {Number} đang bảo trì.");
         if (!CanAccept(currentOccupants))
-            throw new BusinessRuleException($"Room {Number} is full ({currentOccupants}/{Capacity}).");
+            throw new BusinessRuleException($"Phòng {Number} đã đầy ({currentOccupants}/{Capacity}).");
     }
 
     public void SetStatus(RoomStatus status) => Status = status;
@@ -52,25 +52,25 @@ public class Room
     public void ChangeMonthlyPrice(decimal newMonthlyPrice)
     {
         if (newMonthlyPrice < 0)
-            throw new BusinessRuleException("Room price cannot be negative.");
+            throw new BusinessRuleException("Giá phòng không được âm.");
         MonthlyPrice = newMonthlyPrice;
     }
 
     public void ChangeCapacity(int newCapacity, int currentOccupants)
     {
         if (newCapacity <= 0)
-            throw new BusinessRuleException("Room capacity must be greater than zero.");
+            throw new BusinessRuleException("Sức chứa phòng phải lớn hơn 0.");
         if (newCapacity < currentOccupants)
-            throw new BusinessRuleException("New capacity is lower than the number of current residents.");
+            throw new BusinessRuleException("Sức chứa mới thấp hơn số người đang ở.");
         Capacity = newCapacity;
     }
 
     public void RecordReadings(decimal electric, decimal water)
     {
         if (electric < LastElectricReading)
-            throw new BusinessRuleException("Electric reading cannot be lower than the previous reading.");
+            throw new BusinessRuleException("Chỉ số điện không được thấp hơn lần trước.");
         if (water < LastWaterReading)
-            throw new BusinessRuleException("Water reading cannot be lower than the previous reading.");
+            throw new BusinessRuleException("Chỉ số nước không được thấp hơn lần trước.");
         LastElectricReading = electric;
         LastWaterReading = water;
     }

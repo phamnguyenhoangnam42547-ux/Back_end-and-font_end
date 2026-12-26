@@ -23,7 +23,7 @@ public class GateAccessCode
     public GateAccessCode(Guid contractId, string token, DateTime expiresAtUtc, DateTime utcNow)
     {
         if (string.IsNullOrWhiteSpace(token))
-            throw new BusinessRuleException("QR token is required.");
+            throw new BusinessRuleException("Mã QR là bắt buộc.");
 
         ContractId = contractId;
         Token = token;
@@ -36,9 +36,9 @@ public class GateAccessCode
     public void UpdateExpiry(string newToken, DateTime newExpiresAtUtc, DateTime utcNow)
     {
         if (IsRevoked)
-            throw new BusinessRuleException("Cannot update a revoked QR access code.");
+            throw new BusinessRuleException("Không thể cập nhật mã QR đã bị thu hồi.");
         if (string.IsNullOrWhiteSpace(newToken))
-            throw new BusinessRuleException("QR token is required.");
+            throw new BusinessRuleException("Mã QR là bắt buộc.");
 
         Token = newToken;
         ExpiresAtUtc = newExpiresAtUtc;

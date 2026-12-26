@@ -120,6 +120,24 @@ public class RoomAndGateIntegrationTests
         var assign1Res = await client.SendAsync(assign1Req);
         Assert.Equal(HttpStatusCode.Created, assign1Res.StatusCode);
         var contract1 = await assign1Res.Content.ReadFromJsonAsync<ContractDto>(JsonOptions);
+        // Confirm contract through both workflow stages before transferring.
+        var s1Token = await LoginAsync(client, "RM001", DbSeeder.StudentPassword);
+
+        using var staffConfirmReq = Authed(
+            HttpMethod.Post,
+            $"/api/contracts/{contract1!.Id}/staff-confirm",
+            managerToken);
+
+        var staffConfirmRes = await client.SendAsync(staffConfirmReq);
+        Assert.Equal(HttpStatusCode.OK, staffConfirmRes.StatusCode);
+
+        using var studentConfirmReq = Authed(
+            HttpMethod.Post,
+            $"/api/contracts/{contract1.Id}/student-confirm",
+            s1Token);
+
+        var studentConfirmRes = await client.SendAsync(studentConfirmReq);
+        Assert.Equal(HttpStatusCode.OK, studentConfirmRes.StatusCode);
 
         // Assigning s2 into full room r1 returns 409 Conflict
         using var assignFullReq = Authed(HttpMethod.Post, "/api/contracts", managerToken,
@@ -176,8 +194,31 @@ public class RoomAndGateIntegrationTests
         var contract = await (await client.SendAsync(contractReq)).Content.ReadFromJsonAsync<ContractDto>(JsonOptions);
 
         // Student fetches their own QR metadata and PNG image
-        var studentToken = await LoginAsync(client, "QR001", DbSeeder.StudentPassword);
-        using var myQrReq = Authed(HttpMethod.Get, "/api/me/qr", studentToken);
+        var studentToken = await LoginAsync(
+    client, "QR001", DbSeeder.StudentPassword);
+
+// Confirm contract through both workflow stages before using QR.
+        using var staffConfirmReq = Authed(
+            HttpMethod.Post,
+            $"/api/contracts/{contract!.Id}/staff-confirm",
+            managerToken);
+
+        var staffConfirmRes = await client.SendAsync(staffConfirmReq);
+        Assert.Equal(HttpStatusCode.OK, staffConfirmRes.StatusCode);
+
+        using var studentConfirmReq = Authed(
+            HttpMethod.Post,
+            $"/api/contracts/{contract.Id}/student-confirm",
+            studentToken);
+
+        var studentConfirmRes = await client.SendAsync(studentConfirmReq);
+        Assert.Equal(HttpStatusCode.OK, studentConfirmRes.StatusCode);
+
+        // Student fetches their own QR metadata and PNG image.
+        using var myQrReq = Authed(
+            HttpMethod.Get,
+            "/api/me/qr",
+            studentToken);
         var myQrRes = await client.SendAsync(myQrReq);
         Assert.Equal(HttpStatusCode.OK, myQrRes.StatusCode);
         var myQr = await myQrRes.Content.ReadFromJsonAsync<GateAccessCodeDto>(JsonOptions);

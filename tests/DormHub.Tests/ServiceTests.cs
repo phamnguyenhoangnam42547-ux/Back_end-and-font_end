@@ -32,8 +32,10 @@ public class ContractServiceTests
         var student = await _f.AddStudentAsync("SV001");
         await _f.AssignAsync(student.Id, room1.Id);
 
-        var ex = await Assert.ThrowsAsync<BusinessRuleException>(() => _f.AssignAsync(student.Id, room2.Id));
-        Assert.Contains("already has an active contract", ex.Message);
+        var ex = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => _f.AssignAsync(student.Id, room2.Id));
+
+        Assert.Contains("đang chờ duyệt", ex.Message);
     }
 
     [Fact]
@@ -44,8 +46,10 @@ public class ContractServiceTests
         var b = await _f.AddStudentAsync("SV002");
         await _f.AssignAsync(a.Id, room.Id);
 
-        var ex = await Assert.ThrowsAsync<BusinessRuleException>(() => _f.AssignAsync(b.Id, room.Id));
-        Assert.Contains("full", ex.Message);
+        var ex = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => _f.AssignAsync(b.Id, room.Id));
+
+        Assert.Contains("đầy", ex.Message);
     }
 
     [Fact]
@@ -68,10 +72,16 @@ public class ContractServiceTests
     {
         var room = await _f.AddRoomAsync();
         var student = await _f.AddStudentAsync("SV001");
+
         await Assert.ThrowsAsync<NotFoundException>(() =>
-            _f.Contracts.CreateAsync(new CreateContractRequest(Guid.NewGuid(), room.Id, _f.Today, _f.Today.AddMonths(3))));
+            _f.Contracts.CreateAsync(
+                new CreateContractRequest(
+                    Guid.NewGuid(), room.Id, _f.Today, _f.Today.AddMonths(3))));
+
         await Assert.ThrowsAsync<NotFoundException>(() =>
-            _f.Contracts.CreateAsync(new CreateContractRequest(student.Id, Guid.NewGuid(), _f.Today, _f.Today.AddMonths(3))));
+            _f.Contracts.CreateAsync(
+                new CreateContractRequest(
+                    student.Id, Guid.NewGuid(), _f.Today, _f.Today.AddMonths(3))));
     }
 
     [Fact]
@@ -81,7 +91,10 @@ public class ContractServiceTests
         var student = await _f.AddStudentAsync("SV001");
         var contract = await _f.AssignAsync(student.Id, room.Id, 3);
 
-        var renewed = await _f.Contracts.RenewAsync(contract.Id, new RenewContractRequest(contract.EndDate.AddMonths(3)));
+        var renewed = await _f.Contracts.RenewAsync(
+            contract.Id,
+            new RenewContractRequest(contract.EndDate.AddMonths(3)));
+
         Assert.Equal(contract.EndDate.AddMonths(3), renewed.EndDate);
     }
 
@@ -89,13 +102,23 @@ public class ContractServiceTests
     public async Task Create_NumbersContractsInOrder_AndKeepsPriceOfSigningDay()
     {
         var room = await _f.AddRoomAsync(2, price: 320_000m);
-        var first = await _f.AssignAsync((await _f.AddStudentAsync("SV001")).Id, room.Id);
-        var second = await _f.AssignAsync((await _f.AddStudentAsync("SV002")).Id, room.Id);
+        var first = await _f.AssignAsync(
+            (await _f.AddStudentAsync("SV001")).Id, room.Id);
+        var second = await _f.AssignAsync(
+            (await _f.AddStudentAsync("SV002")).Id, room.Id);
 
-        Assert.Equal(("HD-2026-0001", "HD-2026-0002"), (first.ContractNumber, second.ContractNumber));
+        Assert.Equal(
+            ("HD-2026-0001", "HD-2026-0002"),
+            (first.ContractNumber, second.ContractNumber));
+
         var document = await _f.Contracts.GetDocumentAsync(second.Id, null);
-        Assert.Equal((320_000m, 6, _f.Today), (document.MonthlyPrice, document.DurationMonths, document.SignedOn));
-        await Assert.ThrowsAsync<ForbiddenException>(() => _f.Contracts.GetDocumentAsync(second.Id, first.StudentId));
+
+        Assert.Equal(
+            (320_000m, 6, _f.Today),
+            (document.MonthlyPrice, document.DurationMonths, document.SignedOn));
+
+        await Assert.ThrowsAsync<ForbiddenException>(
+            () => _f.Contracts.GetDocumentAsync(second.Id, first.StudentId));
     }
 
     [Fact]
@@ -104,17 +127,26 @@ public class ContractServiceTests
         var room = await _f.AddRoomAsync();
         var student = await _f.AddStudentAsync("SV001");
         var contract = await _f.AssignAsync(student.Id, room.Id);
-        var invoice = Invoice.Create(contract.Id, 10, 2026, 10, 1, 20_000, 10_000, 300_000, _f.Today);
+
+        var invoice = Invoice.Create(
+            contract.Id, 10, 2026, 10, 1, 20_000, 10_000, 300_000, _f.Today);
+
         _f.Db.Invoices.Add(invoice);
         await _f.Db.SaveChangesAsync();
 
-        var ex = await Assert.ThrowsAsync<BusinessRuleException>(() => _f.Contracts.TerminateAsync(contract.Id));
-        Assert.Contains("unpaid", ex.Message);
-        Assert.Equal(ContractStatus.Active, (await _f.Contracts.GetAsync(contract.Id)).Status);
+        var ex = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => _f.Contracts.TerminateAsync(contract.Id));
+
+        Assert.Contains("chưa thanh toán", ex.Message);
+        Assert.Equal(
+            ContractStatus.Active,
+            (await _f.Contracts.GetAsync(contract.Id)).Status);
 
         invoice.MarkPaid(_f.Clock.UtcNow);
         await _f.Db.SaveChangesAsync();
+
         var terminated = await _f.Contracts.TerminateAsync(contract.Id, "Moved out");
+
         Assert.Equal(ContractStatus.Terminated, terminated.Status);
         Assert.Equal("Moved out", terminated.TerminationReason);
         Assert.Equal(0, (await _f.Rooms.GetAsync(room.Id)).Occupied);
@@ -124,23 +156,34 @@ public class ContractServiceTests
     public async Task Terminate_OtherStudentsDebt_DoesNotBlock()
     {
         var room = await _f.AddRoomAsync(2);
-        var payer = await _f.AssignAsync((await _f.AddStudentAsync("SV001")).Id, room.Id);
-        var debtor = await _f.AssignAsync((await _f.AddStudentAsync("SV002")).Id, room.Id);
-        _f.Db.Invoices.Add(Invoice.Create(debtor.Id, 10, 2026, 10, 1, 20_000, 10_000, 300_000, _f.Today));
+        var payer = await _f.AssignAsync(
+            (await _f.AddStudentAsync("SV001")).Id, room.Id);
+        var debtor = await _f.AssignAsync(
+            (await _f.AddStudentAsync("SV002")).Id, room.Id);
+
+        _f.Db.Invoices.Add(
+            Invoice.Create(debtor.Id, 10, 2026, 10, 1, 20_000, 10_000, 300_000, _f.Today));
+
         await _f.Db.SaveChangesAsync();
 
-        Assert.Equal(ContractStatus.Terminated, (await _f.Contracts.TerminateAsync(payer.Id)).Status);
+        Assert.Equal(
+            ContractStatus.Terminated,
+            (await _f.Contracts.TerminateAsync(payer.Id)).Status);
     }
 
     [Fact]
     public async Task Renew_AfterEndDate_IsRejectedEvenBeforeTheExpiryJobRuns()
     {
         var room = await _f.AddRoomAsync();
-        var contract = await _f.AssignAsync((await _f.AddStudentAsync("SV001")).Id, room.Id, 2);
+        var contract = await _f.AssignAsync(
+            (await _f.AddStudentAsync("SV001")).Id, room.Id, 2);
+
         _f.Clock.UtcNow = _f.Clock.UtcNow.AddMonths(3);
 
         await Assert.ThrowsAsync<BusinessRuleException>(() =>
-            _f.Contracts.RenewAsync(contract.Id, new RenewContractRequest(contract.EndDate.AddMonths(6))));
+            _f.Contracts.RenewAsync(
+                contract.Id,
+                new RenewContractRequest(contract.EndDate.AddMonths(6))));
     }
 
     [Fact]
@@ -148,24 +191,59 @@ public class ContractServiceTests
     {
         var manager = new AppUser("manager", "hash", UserRole.Manager);
         _f.Db.Users.Add(manager);
+
         var room = await _f.AddRoomAsync();
-        var contract = await _f.AssignAsync((await _f.AddStudentAsync("SV001")).Id, room.Id, 12);
+        var contract = await _f.AssignAsync(
+            (await _f.AddStudentAsync("SV001")).Id, room.Id, 12);
+
         var newEnd = contract.EndDate.AddYears(1);
 
         _f.Clock.UtcNow = _f.Clock.UtcNow.AddDays(1);
-        await _f.Contracts.RenewAsync(contract.Id, new RenewContractRequest(newEnd), actorId: manager.Id);
+
+        await _f.Contracts.RenewAsync(
+            contract.Id,
+            new RenewContractRequest(newEnd),
+            actorId: manager.Id);
+
         await Assert.ThrowsAsync<BusinessRuleException>(() =>
-            _f.Contracts.RenewAsync(contract.Id, new RenewContractRequest(newEnd), actorId: manager.Id));
+            _f.Contracts.RenewAsync(
+                contract.Id,
+                new RenewContractRequest(newEnd),
+                actorId: manager.Id));
+
         _f.Clock.UtcNow = _f.Clock.UtcNow.AddDays(1);
-        await _f.Contracts.TerminateAsync(contract.Id, "Moved out", actorId: manager.Id);
+
+        await _f.Contracts.TerminateAsync(
+            contract.Id, "Moved out", actorId: manager.Id);
 
         var history = await _f.Contracts.GetHistoryAsync(contract.Id);
-        Assert.Equal(new[] { ContractAction.Terminated, ContractAction.Renewed, ContractAction.Created },
-            history.Select(h => h.Action));
-        Assert.Equal(("Moved out", "manager"), (history[0].Note, history[0].PerformedBy));
-        Assert.Equal(((DateOnly?)contract.EndDate, newEnd), (history[1].OldEndDate, history[1].EndDate));
-        Assert.Null(history[2].PerformedBy);
-        await Assert.ThrowsAsync<NotFoundException>(() => _f.Contracts.GetHistoryAsync(Guid.NewGuid()));
+
+        // Các hành động có thời điểm mới nhất phải đứng trước.
+        Assert.Equal(ContractAction.Terminated, history[0].Action);
+        Assert.Equal(ContractAction.Renewed, history[1].Action);
+
+        // Ba hành động tạo và xác nhận có thể cùng timestamp.
+        Assert.Equal(
+            new[]
+            {
+                ContractAction.Created,
+                ContractAction.StaffConfirmed,
+                ContractAction.StudentConfirmed
+            }.OrderBy(x => x),
+            history.Skip(2).Select(h => h.Action).OrderBy(x => x));
+
+        Assert.Equal(("Moved out", "manager"),
+            (history[0].Note, history[0].PerformedBy));
+
+        Assert.Equal(
+            ((DateOnly?)contract.EndDate, newEnd),
+            (history[1].OldEndDate, history[1].EndDate));
+
+        var created = history.Single(h => h.Action == ContractAction.Created);
+        Assert.Null(created.PerformedBy);
+
+        await Assert.ThrowsAsync<NotFoundException>(
+            () => _f.Contracts.GetHistoryAsync(Guid.NewGuid()));
     }
 
     [Fact]
@@ -174,8 +252,10 @@ public class ContractServiceTests
         var room = await _f.AddRoomAsync(2);
         var a = await _f.AddStudentAsync("SV001");
         var b = await _f.AddStudentAsync("SV002");
+
         var ca = await _f.AssignAsync(a.Id, room.Id);
         await _f.AssignAsync(b.Id, room.Id);
+
         await _f.Contracts.TerminateAsync(ca.Id);
 
         Assert.Single(await _f.Contracts.ListAsync(ContractStatus.Active, null));
@@ -195,7 +275,10 @@ public class ContractServiceTests
         Assert.Equal(1, await _f.Contracts.ExpireOverdueAsync());
         Assert.Equal(0, (await _f.Rooms.GetAsync(room.Id)).Occupied);
         Assert.Equal(0, await _f.Contracts.ExpireOverdueAsync());
-        Assert.Equal(ContractAction.Expired, (await _f.Contracts.GetHistoryAsync(contract.Id))[0].Action);
+
+        Assert.Equal(
+            ContractAction.Expired,
+            (await _f.Contracts.GetHistoryAsync(contract.Id))[0].Action);
     }
 
     [Fact]
@@ -206,8 +289,11 @@ public class ContractServiceTests
         var b = await _f.AddStudentAsync("SV002");
         var contract = await _f.AssignAsync(a.Id, room.Id);
 
-        await Assert.ThrowsAsync<ForbiddenException>(() => _f.Contracts.GetQrTokenAsync(contract.Id, b.Id));
+        await Assert.ThrowsAsync<ForbiddenException>(
+            () => _f.Contracts.GetQrTokenAsync(contract.Id, b.Id));
+
         var own = await _f.Contracts.GetQrTokenAsync(contract.Id, a.Id);
+
         Assert.False(string.IsNullOrEmpty(own.Token));
         Assert.NotEmpty(await _f.Contracts.GetQrPngAsync(contract.Id, a.Id));
     }
@@ -218,9 +304,11 @@ public class ContractServiceTests
         var room = await _f.AddRoomAsync();
         var a = await _f.AddStudentAsync("SV001");
         var contract = await _f.AssignAsync(a.Id, room.Id);
+
         await _f.Contracts.TerminateAsync(contract.Id);
 
-        await Assert.ThrowsAsync<BusinessRuleException>(() => _f.Contracts.GetQrTokenAsync(contract.Id, null));
+        await Assert.ThrowsAsync<BusinessRuleException>(
+            () => _f.Contracts.GetQrTokenAsync(contract.Id, null));
     }
 }
 
@@ -231,12 +319,19 @@ public class RoomServiceTests
     [Fact]
     public async Task CreateRoom_DuplicateNumberInBuilding_IsRejected()
     {
-        var building = await _f.Rooms.CreateBuildingAsync(new CreateBuildingRequest("Block C", null));
-        await _f.Rooms.CreateRoomAsync(new CreateRoomRequest(building.Id, "C101", 4, 250_000));
+        var building = await _f.Rooms.CreateBuildingAsync(
+            new CreateBuildingRequest("Block C", null));
+
+        await _f.Rooms.CreateRoomAsync(
+            new CreateRoomRequest(building.Id, "C101", 4, 250_000));
+
         await Assert.ThrowsAsync<BusinessRuleException>(() =>
-            _f.Rooms.CreateRoomAsync(new CreateRoomRequest(building.Id, "C101", 4, 250_000)));
+            _f.Rooms.CreateRoomAsync(
+                new CreateRoomRequest(building.Id, "C101", 4, 250_000)));
+
         await Assert.ThrowsAsync<NotFoundException>(() =>
-            _f.Rooms.CreateRoomAsync(new CreateRoomRequest(Guid.NewGuid(), "X1", 4, 1)));
+            _f.Rooms.CreateRoomAsync(
+                new CreateRoomRequest(Guid.NewGuid(), "X1", 4, 1)));
     }
 
     [Fact]
@@ -245,11 +340,16 @@ public class RoomServiceTests
         var full = await _f.AddRoomAsync(1, number: "A101");
         var open = await _f.AddRoomAsync(2, number: "A102");
         var broken = await _f.AddRoomAsync(2, number: "A103");
+
         var s = await _f.AddStudentAsync("SV001");
         await _f.AssignAsync(s.Id, full.Id);
-        await _f.Rooms.UpdateAsync(broken.Id, new UpdateRoomRequest(null, RoomStatus.Maintenance));
+
+        await _f.Rooms.UpdateAsync(
+            broken.Id,
+            new UpdateRoomRequest(null, RoomStatus.Maintenance));
 
         var rooms = await _f.Rooms.ListAsync(true, null);
+
         Assert.Single(rooms);
         Assert.Equal(open.Id, rooms[0].Id);
         Assert.Equal(3, (await _f.Rooms.ListAsync(false, null)).Count);
@@ -261,23 +361,30 @@ public class RoomServiceTests
         var room = await _f.AddRoomAsync(2);
         var a = await _f.AddStudentAsync("SV001");
         var b = await _f.AddStudentAsync("SV002");
+
         await _f.AssignAsync(a.Id, room.Id);
         await _f.AssignAsync(b.Id, room.Id);
 
         await Assert.ThrowsAsync<BusinessRuleException>(() =>
             _f.Rooms.UpdateAsync(room.Id, new UpdateRoomRequest(1, null)));
-        var ok = await _f.Rooms.UpdateAsync(room.Id, new UpdateRoomRequest(3, null));
+
+        var ok = await _f.Rooms.UpdateAsync(
+            room.Id, new UpdateRoomRequest(3, null));
+
         Assert.Equal(3, ok.Capacity);
     }
 
     [Fact]
     public async Task Get_UnknownRoom_ThrowsNotFound() =>
-        await Assert.ThrowsAsync<NotFoundException>(() => _f.Rooms.GetAsync(Guid.NewGuid()));
+        await Assert.ThrowsAsync<NotFoundException>(
+            () => _f.Rooms.GetAsync(Guid.NewGuid()));
 
     [Fact]
     public async Task ListBuildings_ReturnsCreated()
     {
-        await _f.Rooms.CreateBuildingAsync(new CreateBuildingRequest("Block Z", "x"));
+        await _f.Rooms.CreateBuildingAsync(
+            new CreateBuildingRequest("Block Z", "x"));
+
         Assert.Single(await _f.Rooms.ListBuildingsAsync());
     }
 }
@@ -291,8 +398,10 @@ public class InvoiceServiceTests
         var room = await _f.AddRoomAsync(2, 300_000m);
         var a = await _f.AddStudentAsync("SV001");
         var b = await _f.AddStudentAsync("SV002");
+
         await _f.AssignAsync(a.Id, room.Id);
         await _f.AssignAsync(b.Id, room.Id);
+
         return (room.Id, a.Id, b.Id);
     }
 
@@ -302,9 +411,11 @@ public class InvoiceServiceTests
         var (roomId, _, _) = await TwoResidentsAsync();
 
         var invoices = await _f.Invoices.GenerateForRoomAsync(
-            new GenerateInvoicesRequest(roomId, _f.Today.Month, _f.Today.Year, 120, 4));
+            new GenerateInvoicesRequest(
+                roomId, _f.Today.Month, _f.Today.Year, 120, 4));
 
         Assert.Equal(2, invoices.Count);
+
         // room: 120 kWh -> 285,000 ; 4 m3 -> 40,000 ; each pays half + room fee
         Assert.All(invoices, i =>
         {
@@ -320,76 +431,117 @@ public class InvoiceServiceTests
     public async Task Generate_SecondMonthUsesPreviousReadingAsBaseline()
     {
         var (roomId, _, _) = await TwoResidentsAsync();
-        await _f.Invoices.GenerateForRoomAsync(new GenerateInvoicesRequest(roomId, _f.Today.Month, _f.Today.Year, 100, 10));
+
+        await _f.Invoices.GenerateForRoomAsync(
+            new GenerateInvoicesRequest(
+                roomId, _f.Today.Month, _f.Today.Year, 100, 10));
 
         var next = _f.Today.AddMonths(1);
-        var second = await _f.Invoices.GenerateForRoomAsync(
-            new GenerateInvoicesRequest(roomId, next.Month, next.Year, 150, 12));
 
-        Assert.All(second, i => Assert.Equal(25m, i.ElectricKwh)); // (150-100)/2
+        var second = await _f.Invoices.GenerateForRoomAsync(
+            new GenerateInvoicesRequest(
+                roomId, next.Month, next.Year, 150, 12));
+
+        Assert.All(second, i => Assert.Equal(25m, i.ElectricKwh));
     }
 
     [Fact]
     public async Task Generate_DuplicateMonth_IsRejected()
     {
         var (roomId, _, _) = await TwoResidentsAsync();
-        var req = new GenerateInvoicesRequest(roomId, _f.Today.Month, _f.Today.Year, 100, 5);
+
+        var req = new GenerateInvoicesRequest(
+            roomId, _f.Today.Month, _f.Today.Year, 100, 5);
+
         await _f.Invoices.GenerateForRoomAsync(req);
 
         await Assert.ThrowsAsync<BusinessRuleException>(() =>
-            _f.Invoices.GenerateForRoomAsync(req with { ElectricReading = 200, WaterReading = 9 }));
+            _f.Invoices.GenerateForRoomAsync(
+                req with { ElectricReading = 200, WaterReading = 9 }));
     }
 
     [Fact]
     public async Task Generate_ReadingLowerThanPrevious_IsRejected()
     {
         var (roomId, _, _) = await TwoResidentsAsync();
-        await _f.Invoices.GenerateForRoomAsync(new GenerateInvoicesRequest(roomId, _f.Today.Month, _f.Today.Year, 100, 10));
+
+        await _f.Invoices.GenerateForRoomAsync(
+            new GenerateInvoicesRequest(
+                roomId, _f.Today.Month, _f.Today.Year, 100, 10));
 
         var next = _f.Today.AddMonths(1);
+
         await Assert.ThrowsAsync<BusinessRuleException>(() =>
-            _f.Invoices.GenerateForRoomAsync(new GenerateInvoicesRequest(roomId, next.Month, next.Year, 90, 11)));
+            _f.Invoices.GenerateForRoomAsync(
+                new GenerateInvoicesRequest(
+                    roomId, next.Month, next.Year, 90, 11)));
     }
 
     [Fact]
     public async Task Generate_RoomWithoutResidents_OrBadMonth_IsRejected()
     {
         var empty = await _f.AddRoomAsync(2, number: "A999");
+
         await Assert.ThrowsAsync<BusinessRuleException>(() =>
-            _f.Invoices.GenerateForRoomAsync(new GenerateInvoicesRequest(empty.Id, _f.Today.Month, _f.Today.Year, 10, 1)));
+            _f.Invoices.GenerateForRoomAsync(
+                new GenerateInvoicesRequest(
+                    empty.Id, _f.Today.Month, _f.Today.Year, 10, 1)));
+
         await Assert.ThrowsAsync<BusinessRuleException>(() =>
-            _f.Invoices.GenerateForRoomAsync(new GenerateInvoicesRequest(empty.Id, 13, 2026, 10, 1)));
+            _f.Invoices.GenerateForRoomAsync(
+                new GenerateInvoicesRequest(empty.Id, 13, 2026, 10, 1)));
+
         await Assert.ThrowsAsync<NotFoundException>(() =>
-            _f.Invoices.GenerateForRoomAsync(new GenerateInvoicesRequest(Guid.NewGuid(), 1, 2026, 10, 1)));
+            _f.Invoices.GenerateForRoomAsync(
+                new GenerateInvoicesRequest(Guid.NewGuid(), 1, 2026, 10, 1)));
     }
 
     [Fact]
     public async Task Pay_MarksPaid_AndSecondPaymentIsRejected()
     {
         var (roomId, _, _) = await TwoResidentsAsync();
+
         var invoices = await _f.Invoices.GenerateForRoomAsync(
-            new GenerateInvoicesRequest(roomId, _f.Today.Month, _f.Today.Year, 60, 2));
+            new GenerateInvoicesRequest(
+                roomId, _f.Today.Month, _f.Today.Year, 60, 2));
 
         var paid = await _f.Invoices.PayAsync(invoices[0].Id);
+
         Assert.Equal(InvoiceStatus.Paid, paid.Status);
-        await Assert.ThrowsAsync<BusinessRuleException>(() => _f.Invoices.PayAsync(invoices[0].Id));
+
+        await Assert.ThrowsAsync<BusinessRuleException>(
+            () => _f.Invoices.PayAsync(invoices[0].Id));
     }
 
     [Fact]
     public async Task StudentSeesOnlyOwnInvoices()
     {
         var (roomId, a, b) = await TwoResidentsAsync();
+
         var invoices = await _f.Invoices.GenerateForRoomAsync(
-            new GenerateInvoicesRequest(roomId, _f.Today.Month, _f.Today.Year, 60, 2));
+            new GenerateInvoicesRequest(
+                roomId, _f.Today.Month, _f.Today.Year, 60, 2));
 
         var mine = await _f.Invoices.ListAsync(null, null, null, a);
+
         Assert.Single(mine);
 
         var theirs = invoices.Single(i => i.ContractId != mine[0].ContractId);
-        await Assert.ThrowsAsync<ForbiddenException>(() => _f.Invoices.GetAsync(theirs.Id, a));
-        Assert.Equal(mine[0].Id, (await _f.Invoices.GetAsync(mine[0].Id, a)).Id);
-        Assert.Equal(2, (await _f.Invoices.ListAsync(_f.Today.Month, _f.Today.Year, InvoiceStatus.Unpaid, null)).Count);
-        await Assert.ThrowsAsync<NotFoundException>(() => _f.Invoices.GetAsync(Guid.NewGuid(), b));
+
+        await Assert.ThrowsAsync<ForbiddenException>(
+            () => _f.Invoices.GetAsync(theirs.Id, a));
+
+        Assert.Equal(
+            mine[0].Id,
+            (await _f.Invoices.GetAsync(mine[0].Id, a)).Id);
+
+        Assert.Equal(
+            2,
+            (await _f.Invoices.ListAsync(
+                _f.Today.Month, _f.Today.Year, InvoiceStatus.Unpaid, null)).Count);
+
+        await Assert.ThrowsAsync<NotFoundException>(
+            () => _f.Invoices.GetAsync(Guid.NewGuid(), b));
     }
 }
 
@@ -403,6 +555,7 @@ public class GateServiceTests
         var s = await _f.AddStudentAsync("SV001");
         var contract = await _f.AssignAsync(s.Id, room.Id, 3);
         var token = await _f.Contracts.GetQrTokenAsync(contract.Id, s.Id);
+
         return (contract, token.Token);
     }
 
@@ -415,6 +568,7 @@ public class GateServiceTests
 
         Assert.True(result.Granted);
         Assert.Equal("SV001", result.StudentCode);
+
         var log = Assert.Single(await _f.Gate.RecentLogsAsync(10));
         Assert.True(log.Granted);
     }
@@ -423,6 +577,7 @@ public class GateServiceTests
     public async Task Scan_AfterContractEnd_IsDeniedAsExpired()
     {
         var (_, token) = await ActiveContractWithTokenAsync();
+
         _f.Clock.UtcNow = _f.Clock.UtcNow.AddMonths(4);
 
         var result = await _f.Gate.ScanAsync(new GateScanRequest(token));
@@ -435,18 +590,20 @@ public class GateServiceTests
     public async Task Scan_TerminatedContract_IsDenied()
     {
         var (contract, token) = await ActiveContractWithTokenAsync();
+
         await _f.Contracts.TerminateAsync(contract.Id);
 
         var result = await _f.Gate.ScanAsync(new GateScanRequest(token));
 
         Assert.False(result.Granted);
-        Assert.Contains("not in effect", result.Reason);
+        Assert.Contains("chưa có hiệu lực", result.Reason);
     }
 
     [Fact]
     public async Task Scan_TamperedToken_IsDenied()
     {
         var (_, token) = await ActiveContractWithTokenAsync();
+
         var parts = token.Split('.');
         var forged = parts[0] + "." + new string(parts[1].Reverse().ToArray());
 
@@ -464,16 +621,20 @@ public class GateServiceTests
     public async Task Scan_MalformedToken_IsDenied(string token)
     {
         var result = await _f.Gate.ScanAsync(new GateScanRequest(token));
+
         Assert.False(result.Granted);
     }
 
     [Fact]
     public async Task Scan_ValidSignatureButUnknownContract_IsDenied()
     {
-        var token = _f.Qr.Issue(Guid.NewGuid(), _f.Clock.UtcNow.AddDays(1));
+        var token = _f.Qr.Issue(
+            Guid.NewGuid(), _f.Clock.UtcNow.AddDays(1));
+
         var result = await _f.Gate.ScanAsync(new GateScanRequest(token));
+
         Assert.False(result.Granted);
-        Assert.Contains("does not exist", result.Reason);
+        Assert.Contains("không tồn tại", result.Reason);
     }
 
     [Fact]
@@ -484,11 +645,16 @@ public class GateServiceTests
         var token = _f.Qr.Issue(id, exp);
 
         var (ok, payload) = _f.Qr.Validate(token, _f.Clock.UtcNow);
-        Assert.Equal(DormHub.Application.Abstractions.QrValidationResult.Valid, ok);
+
+        Assert.Equal(
+            DormHub.Application.Abstractions.QrValidationResult.Valid, ok);
         Assert.Equal(id, payload!.ContractId);
 
         var (late, _) = _f.Qr.Validate(token, exp.AddMinutes(1));
-        Assert.Equal(DormHub.Application.Abstractions.QrValidationResult.Expired, late);
+
+        Assert.Equal(
+            DormHub.Application.Abstractions.QrValidationResult.Expired, late);
+
         await Task.CompletedTask;
     }
 }
@@ -500,9 +666,11 @@ public class AuthAndStudentServiceTests
     [Fact]
     public async Task Login_ValidCredentials_ReturnsTokenAndRole()
     {
-        await _f.Students.CreateAsync(new CreateStudentRequest("SV001", "An", null, null, "secret1"));
+        await _f.Students.CreateAsync(
+            new CreateStudentRequest("SV001", "An", null, null, "secret1"));
 
-        var res = await _f.Auth.LoginAsync(new LoginRequest("SV001", "secret1"));
+        var res = await _f.Auth.LoginAsync(
+            new LoginRequest("SV001", "secret1"));
 
         Assert.Equal("Student", res.Role);
         Assert.False(string.IsNullOrEmpty(res.AccessToken));
@@ -512,9 +680,12 @@ public class AuthAndStudentServiceTests
     [Fact]
     public async Task Login_WrongPasswordOrUnknownUser_Throws()
     {
-        await _f.Students.CreateAsync(new CreateStudentRequest("SV001", "An", null, null, "secret1"));
+        await _f.Students.CreateAsync(
+            new CreateStudentRequest("SV001", "An", null, null, "secret1"));
+
         await Assert.ThrowsAsync<AuthenticationFailedException>(() =>
             _f.Auth.LoginAsync(new LoginRequest("SV001", "wrong")));
+
         await Assert.ThrowsAsync<AuthenticationFailedException>(() =>
             _f.Auth.LoginAsync(new LoginRequest("nobody", "x")));
     }
@@ -522,25 +693,43 @@ public class AuthAndStudentServiceTests
     [Fact]
     public async Task CreateStudent_DuplicateCodeOrShortPassword_IsRejected()
     {
-        await _f.Students.CreateAsync(new CreateStudentRequest("SV001", "An", null, null, "secret1"));
+        await _f.Students.CreateAsync(
+            new CreateStudentRequest("SV001", "An", null, null, "secret1"));
+
         await Assert.ThrowsAsync<BusinessRuleException>(() =>
-            _f.Students.CreateAsync(new CreateStudentRequest("SV001", "Other", null, null, "secret1")));
+            _f.Students.CreateAsync(
+                new CreateStudentRequest("SV001", "Other", null, null, "secret1")));
+
         await Assert.ThrowsAsync<BusinessRuleException>(() =>
-            _f.Students.CreateAsync(new CreateStudentRequest("SV002", "B", null, null, "123")));
+            _f.Students.CreateAsync(
+                new CreateStudentRequest("SV002", "B", null, null, "123")));
     }
 
     [Fact]
     public async Task ListAndGetStudents_Work()
     {
-        var created = await _f.Students.CreateAsync(new CreateStudentRequest("SV001", "Nguyen An", null, null, "secret1"));
-        await _f.Students.CreateAsync(new CreateStudentRequest("SV002", "Tran Binh", null, null, "secret1"));
+        var created = await _f.Students.CreateAsync(
+            new CreateStudentRequest("SV001", "Nguyen An", null, null, "secret1"));
+
+        await _f.Students.CreateAsync(
+            new CreateStudentRequest("SV002", "Tran Binh", null, null, "secret1"));
 
         Assert.Equal(2, (await _f.Students.ListAsync(null)).Count);
         Assert.Single(await _f.Students.ListAsync("binh"));
-        Assert.Equal("SV001", (await _f.Students.GetAsync(created.Id)).StudentCode);
-        Assert.Equal(created.Id, (await _f.Students.GetByCodeAsync(" SV001 ")).Id);
-        await Assert.ThrowsAsync<NotFoundException>(() => _f.Students.GetAsync(Guid.NewGuid()));
-        await Assert.ThrowsAsync<NotFoundException>(() => _f.Students.GetByCodeAsync("none"));
+
+        Assert.Equal(
+            "SV001",
+            (await _f.Students.GetAsync(created.Id)).StudentCode);
+
+        Assert.Equal(
+            created.Id,
+            (await _f.Students.GetByCodeAsync(" SV001 ")).Id);
+
+        await Assert.ThrowsAsync<NotFoundException>(
+            () => _f.Students.GetAsync(Guid.NewGuid()));
+
+        await Assert.ThrowsAsync<NotFoundException>(
+            () => _f.Students.GetByCodeAsync("none"));
     }
 
     [Fact]
@@ -550,8 +739,20 @@ public class AuthAndStudentServiceTests
         await DbSeeder.SeedAsync(_f.Db, _f.Hasher, _f.Clock);
 
         Assert.Equal(5, _f.Db.Users.Count());
-        Assert.Equal("Admin", (await _f.Auth.LoginAsync(new LoginRequest("admin", DbSeeder.AdminPassword))).Role);
-        Assert.Equal("Manager", (await _f.Auth.LoginAsync(new LoginRequest("manager", DbSeeder.ManagerPassword))).Role);
-        Assert.Equal("Student", (await _f.Auth.LoginAsync(new LoginRequest("SV001", DbSeeder.StudentPassword))).Role);
+
+        Assert.Equal(
+            "Admin",
+            (await _f.Auth.LoginAsync(
+                new LoginRequest("admin", DbSeeder.AdminPassword))).Role);
+
+        Assert.Equal(
+            "Manager",
+            (await _f.Auth.LoginAsync(
+                new LoginRequest("manager", DbSeeder.ManagerPassword))).Role);
+
+        Assert.Equal(
+            "Student",
+            (await _f.Auth.LoginAsync(
+                new LoginRequest("SV001", DbSeeder.StudentPassword))).Role);
     }
 }

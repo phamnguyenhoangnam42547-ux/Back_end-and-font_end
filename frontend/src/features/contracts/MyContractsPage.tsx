@@ -1,16 +1,47 @@
 import { useEffect, useState } from "react";
-import { getErrorMessage, getMyContracts, type Contract } from "../../services/api";
+import {
+  getErrorMessage,
+  getMyContracts,
+  studentConfirmContract,
+  studentRejectContract,
+  type Contract,
+} from "../../services/api";
 import { formatDate, roomLabel } from "../billing/format";
 import ContractDocumentView from "./ContractDocumentView";
 import { contractStatusLabel } from "./format";
 import "../billing/billing.css";
 
-/** "Hợp đồng của tôi": sinh viên xem và in hợp đồng của chính mình. */
+/** "Hợp đồng của tôi": sinh viên xem, in, và đồng ý hoặc từ chối hợp đồng đang chờ mình. */
 export default function MyContractsPage() {
   const [contracts, setContracts] = useState<Contract[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
+  const [rejectingId, setRejectingId] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState("");
+  const [actionMessage, setActionMessage] = useState("");
+
+  const replaceContract = (updated: Contract) =>
+    setContracts((items) => items.map((item) => (item.id === updated.id ? updated : item)));
+
+  const runAction = async (id: string, action: () => Promise<Contract>, success: string) => {
+    setBusyId(id);
+    setActionError("");
+    setActionMessage("");
+    try {
+      const updated = await action();
+      replaceContract(updated);
+      setRejectingId(null);
+      setRejectReason("");
+      setActionMessage(success);
+    } catch (err) {
+      setActionError(getErrorMessage(err, "Thao tác không thành công. Vui lòng thử lại."));
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -41,6 +72,16 @@ export default function MyContractsPage() {
       {error && (
         <div className="data-error" role="alert">
           {error}
+        </div>
+      )}
+      {actionError && (
+        <div className="data-error" role="alert">
+          {actionError}
+        </div>
+      )}
+      {actionMessage && (
+        <div className="bl-success" role="status">
+          {actionMessage}
         </div>
       )}
       {loading && <div className="loading-line">Đang tải hợp đồng...</div>}
@@ -82,6 +123,71 @@ export default function MyContractsPage() {
                     >
                       Xem
                     </button>
+                    {contract.status === "PendingStudentConfirmation" && rejectingId !== contract.id && (
+                      <>
+                        <button
+                          type="button"
+                          className="bl-btn bl-btn-small bl-btn-primary"
+                          disabled={busyId === contract.id}
+                          onClick={() =>
+                            void runAction(
+                              contract.id,
+                              () => studentConfirmContract(contract.id),
+                              "Bạn đã đồng ý hợp đồng. Hợp đồng đang có hiệu lực."
+                            )
+                          }
+                        >
+                          Đồng ý
+                        </button>
+                        <button
+                          type="button"
+                          className="bl-btn bl-btn-small"
+                          disabled={busyId === contract.id}
+                          onClick={() => {
+                            setRejectingId(contract.id);
+                            setRejectReason("");
+                            setActionError("");
+                          }}
+                        >
+                          Từ chối
+                        </button>
+                      </>
+                    )}
+                    {rejectingId === contract.id && (
+                      <div className="bl-form">
+                        <label htmlFor={`reject-reason-${contract.id}`}>Lý do từ chối (không bắt buộc)</label>
+                        <input
+                          id={`reject-reason-${contract.id}`}
+                          maxLength={300}
+                          value={rejectReason}
+                          onChange={(event) => setRejectReason(event.target.value)}
+                        />
+                        <div className="bl-actions">
+                          <button
+                            type="button"
+                            className="bl-btn bl-btn-ghost bl-btn-small"
+                            disabled={busyId === contract.id}
+                            onClick={() => setRejectingId(null)}
+                          >
+                            Quay lại
+                          </button>
+                          <button
+                            type="button"
+                            className="bl-btn bl-btn-primary bl-btn-small"
+                            disabled={busyId === contract.id}
+                            onClick={() =>
+                              void runAction(
+                                contract.id,
+                                () => studentRejectContract(contract.id, rejectReason.trim() || undefined),
+                                "Bạn đã từ chối hợp đồng. Chỗ ở đã được giải phóng."
+                              )
+                            }
+                          >
+                            Xác nhận từ chối
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </td>
                 </tr>
               ))}

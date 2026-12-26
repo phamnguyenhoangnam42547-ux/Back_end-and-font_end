@@ -19,6 +19,23 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+/** Sự kiện để App đăng xuất khi token hết hạn hoặc không còn hợp lệ. */
+export const UNAUTHORIZED_EVENT = "dormhub:unauthorized";
+
+// Token hết hạn: API trả 401 cho mọi request có token. Thông báo cho App để đưa người dùng về màn đăng nhập.
+// Bỏ qua /auth/login vì sai mật khẩu cũng trả 401 và đã có thông báo riêng.
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const url: string = error?.config?.url ?? "";
+    const hadToken = Boolean(localStorage.getItem("dormhub_token"));
+    if (error?.response?.status === 401 && hadToken && !url.includes("/auth/login")) {
+      window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+    }
+    return Promise.reject(error);
+  }
+);
+
 // ==================== AUTHENTICATION ====================
 
 export interface LoginRequest {
@@ -337,6 +354,27 @@ export const renewContract = async (
     `/contracts/${id}/renew`,
     data
   );
+  return response.data;
+};
+
+/** Nhân viên xác nhận bước đầu: PendingStaffConfirmation -> PendingStudentConfirmation. */
+export const staffConfirmContract = async (id: string): Promise<Contract> => {
+  const response = await api.post<Contract>(`/contracts/${id}/staff-confirm`, {});
+  return response.data;
+};
+
+/** Sinh viên đồng ý: PendingStudentConfirmation -> Active. */
+export const studentConfirmContract = async (id: string): Promise<Contract> => {
+  const response = await api.post<Contract>(`/contracts/${id}/student-confirm`, {});
+  return response.data;
+};
+
+/** Sinh viên từ chối: PendingStudentConfirmation -> Rejected, giải phóng chỗ trong phòng. */
+export const studentRejectContract = async (
+  id: string,
+  reason?: string
+): Promise<Contract> => {
+  const response = await api.post<Contract>(`/contracts/${id}/student-reject`, { reason });
   return response.data;
 };
 

@@ -6,6 +6,9 @@ import {
   getContractHistory,
   getMyContracts,
   renewContract,
+  staffConfirmContract,
+  studentConfirmContract,
+  studentRejectContract,
   terminateContract,
   type Contract,
   type ContractDocument,
@@ -24,6 +27,9 @@ vi.mock("../../services/api", async (importOriginal) => {
     getContractHistory: vi.fn(),
     renewContract: vi.fn(),
     terminateContract: vi.fn(),
+    staffConfirmContract: vi.fn(),
+    studentConfirmContract: vi.fn(),
+    studentRejectContract: vi.fn(),
   };
 });
 
@@ -149,6 +155,66 @@ describe("Contract history", () => {
     rerender(<ContractHistory contract={{ ...contract, endDate: "2028-06-04" }} />);
     expect(await screen.findByText("Gia hạn từ 04/06/2027 đến 04/06/2028")).toBeInTheDocument();
     expect(screen.getByText(/manager/)).toBeInTheDocument();
+  });
+});
+
+describe("Two-step confirmation", () => {
+  const pendingStudent = { ...contract, status: "PendingStudentConfirmation" };
+  const pendingStaff = { ...contract, status: "PendingStaffConfirmation" };
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it("lets staff confirm a new contract", async () => {
+    const user = userEvent.setup();
+    const onChanged = vi.fn();
+    vi.mocked(staffConfirmContract).mockResolvedValue({ ...pendingStaff, status: "PendingStudentConfirmation" });
+    render(<ContractActions contract={pendingStaff} onChanged={onChanged} isStaff />);
+
+    await user.click(screen.getByRole("button", { name: "Xác nhận hợp đồng" }));
+
+    expect(staffConfirmContract).toHaveBeenCalledWith("c-1");
+    expect(onChanged).toHaveBeenCalledWith(expect.objectContaining({ status: "PendingStudentConfirmation" }));
+  });
+
+  it("does not show staff confirm to a student", () => {
+    render(<ContractActions contract={pendingStaff} onChanged={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Xác nhận hợp đồng" })).not.toBeInTheDocument();
+  });
+
+  it("lets the student accept a contract waiting for them", async () => {
+    const user = userEvent.setup();
+    vi.mocked(getMyContracts).mockResolvedValue([pendingStudent]);
+    vi.mocked(studentConfirmContract).mockResolvedValue({ ...pendingStudent, status: "Active" });
+    render(<MyContractsPage />);
+
+    await user.click(await screen.findByRole("button", { name: "Đồng ý" }));
+
+    expect(studentConfirmContract).toHaveBeenCalledWith("c-1");
+    expect(await screen.findByText(/Bạn đã đồng ý/)).toBeInTheDocument();
+  });
+
+  it("sends the optional reason when the student rejects", async () => {
+    const user = userEvent.setup();
+    vi.mocked(getMyContracts).mockResolvedValue([pendingStudent]);
+    vi.mocked(studentRejectContract).mockResolvedValue({ ...pendingStudent, status: "Rejected" });
+    render(<MyContractsPage />);
+
+    await user.click(await screen.findByRole("button", { name: "Từ chối" }));
+    await user.type(screen.getByLabelText("Lý do từ chối (không bắt buộc)"), "Không phù hợp");
+    await user.click(screen.getByRole("button", { name: "Xác nhận từ chối" }));
+
+    expect(studentRejectContract).toHaveBeenCalledWith("c-1", "Không phù hợp");
+  });
+
+  it("shows no accept or reject buttons for active contracts", async () => {
+    vi.mocked(getMyContracts).mockResolvedValue([contract]);
+    render(<MyContractsPage />);
+
+    await screen.findByRole("button", { name: "Xem hợp đồng HD-2026-0003" });
+    expect(screen.queryByRole("button", { name: "Đồng ý" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Từ chối" })).not.toBeInTheDocument();
   });
 });
 

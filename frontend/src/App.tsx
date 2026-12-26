@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 
 import {
+  UNAUTHORIZED_EVENT,
   login,
   logout,
   getRooms,
@@ -36,6 +37,7 @@ import GateScannerPanel from "./features/gate/GateScannerPage";
 import ApplicationsPage from "./features/applications/ApplicationsPage";
 import MyApplicationsPage from "./features/applications/MyApplicationsPage";
 import ContractActions from "./features/contracts/ContractActions";
+import { contractStatusLabel } from "./features/contracts/format";
 import ContractHistory from "./features/contracts/ContractHistory";
 import ContractDocumentView from "./features/contracts/ContractDocumentView";
 import MyContractsPage from "./features/contracts/MyContractsPage";
@@ -83,7 +85,7 @@ const money = (value: number) =>
   }).format(value);
 
 const displayStatus = (status: string | number) =>
-  String(status);
+  contractStatusLabel(String(status));
 
 function App() {
   const [username, setUsername] = useState("");
@@ -157,6 +159,19 @@ function App() {
 
     setLoadingData(false);
   }, [isStudent]);
+
+  // Token hết hạn: đăng xuất và báo người dùng đăng nhập lại.
+  useEffect(() => {
+    const onUnauthorized = () => {
+      logout();
+      setAccount(null);
+      setPage("overview");
+      setPassword("");
+      setError("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+    };
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+  }, []);
 
   useEffect(() => {
     if (!account || isStudent) return;
@@ -407,9 +422,10 @@ function App() {
                 className="refresh-button"
                 onClick={() => void loadData()}
                 disabled={loadingData}
+                aria-label="Làm mới"
+                title="Làm mới"
               >
                 <RefreshCw size={17} className={loadingData ? "spinning" : ""} />
-                Làm mới
               </button>
             )}
             <div className="header-avatar">{account.role[0] ?? "U"}</div>
@@ -430,7 +446,7 @@ function App() {
               <div className="welcome-banner">
                 <div>
                   <span>TRUNG TÂM ĐIỀU HÀNH</span>
-                  <h2>Xin chào, Admin!</h2>
+                  <h2>Xin chào, {account.role === "Admin" ? "Admin" : "Quản lý"}!</h2>
                   <p>Chào mừng bạn đến với hệ thống quản lý ký túc xá DormHub.</p>
                 </div>
                 <Building2 size={76} />
@@ -595,6 +611,7 @@ function App() {
       </div>
       <ContractActions
         contract={selectedContract}
+        isStaff={!isStudent}
         onChanged={(contract) => {
           setSelectedContract(contract);
           void loadData();
@@ -691,7 +708,6 @@ function RoomTable({ rooms }: { rooms: Room[] }) {
             <th>Đang ở</th>
             <th>Giá mỗi tháng</th>
             <th>Trạng thái</th>
-            <th>Thao tác</th>
           </tr>
         </thead>
         <tbody>
@@ -775,7 +791,6 @@ function InvoiceTable({ invoices }: { invoices: Invoice[] }) {
             <th>Tiền phòng</th>
             <th>Tổng tiền</th>
             <th>Trạng thái</th>
-            <th>Thao tác</th>
           </tr>
         </thead>
         <tbody>

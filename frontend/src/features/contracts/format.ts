@@ -26,6 +26,9 @@ const statusLabels: Record<string, string> = {
   Active: "Đang hiệu lực",
   Expired: "Hết hạn",
   Terminated: "Đã chấm dứt",
+  PendingStaffConfirmation: "Chờ nhân viên xác nhận",
+  PendingStudentConfirmation: "Chờ sinh viên xác nhận",
+  Rejected: "Sinh viên đã từ chối",
 };
 
 export const contractStatusLabel = (status: string) => statusLabels[status] ?? status;

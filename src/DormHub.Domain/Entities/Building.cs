@@ -19,7 +19,7 @@ public class Building
     public void Update(string name, string? address)
     {
         if (string.IsNullOrWhiteSpace(name))
-            throw new BusinessRuleException("Building name is required.");
+            throw new BusinessRuleException("Tên tòa nhà là bắt buộc.");
         Name = name.Trim();
         Address = string.IsNullOrWhiteSpace(address) ? null : address.Trim();
     }

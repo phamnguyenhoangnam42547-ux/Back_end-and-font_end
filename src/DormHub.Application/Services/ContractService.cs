@@ -1,3 +1,4 @@
+
 using System.Data;
 using System.Data.Common;
 using DormHub.Application.Abstractions;
@@ -26,7 +27,7 @@ public class ContractService
 
     /// <summary>
     /// Assigns a student to a room by creating a contract.
-    /// Rules: room never exceeds capacity; a student holds at most one effective contract.
+    /// Rules: room never exceeds capacity; a student holds at most one effective or pending contract.
     /// Runs in a serializable transaction on relational providers to prevent two concurrent
     /// requests from filling the same last bed.
     /// </summary>
@@ -45,37 +46,56 @@ public class ContractService
             var today = _clock.Today;
 
             var student = await _db.Students.FirstOrDefaultAsync(s => s.Id == request.StudentId, ct)
-                ?? throw new NotFoundException("Student not found.");
+                ?? throw new NotFoundException("Không tìm thấy sinh viên.");
             var room = await _db.Rooms.FirstOrDefaultAsync(r => r.Id == request.RoomId, ct)
-                ?? throw new NotFoundException("Room not found.");
+                ?? throw new NotFoundException("Không tìm thấy phòng.");
 
+            // A student may hold only one active or pending contract at a time.
             var hasActive = await _db.Contracts.AnyAsync(
-                c => c.StudentId == student.Id && c.Status == ContractStatus.Active && c.EndDate >= today, ct);
-            if (hasActive)
-                throw new BusinessRuleException($"Student {student.StudentCode} already has an active contract.");
+                c => c.StudentId == student.Id &&
+                     (c.Status == ContractStatus.Active ||
+                      c.Status == ContractStatus.PendingStaffConfirmation ||
+                      c.Status == ContractStatus.PendingStudentConfirmation) &&
+                     c.EndDate >= today,
+                ct);
 
+            if (hasActive)
+                throw new BusinessRuleException(
+                    $"Sinh viên {student.StudentCode} đã có hợp đồng đang hiệu lực hoặc đang chờ duyệt.");
+
+            // Pending contracts also reserve room capacity.
             var occupied = await _db.Contracts.CountAsync(
-                c => c.RoomId == room.Id && c.Status == ContractStatus.Active && c.EndDate >= today, ct);
+                c => c.RoomId == room.Id &&
+                     (c.Status == ContractStatus.Active ||
+                      c.Status == ContractStatus.PendingStaffConfirmation ||
+                      c.Status == ContractStatus.PendingStudentConfirmation) &&
+                     c.EndDate >= today,
+                ct);
+
             room.EnsureCanAccommodate(occupied);
 
             var contract = Contract.Create(student.Id, room.Id, request.StartDate, request.EndDate, today,
                 await NextContractNumberAsync(today.Year, ct), room.MonthlyPrice);
+
             beforeSave?.Invoke();
             Record(contract, ContractAction.Created, actorId);
             _db.Contracts.Add(contract);
             await _db.SaveChangesAsync(ct);
-            if (tx is not null) await tx.CommitAsync(ct);
+
+            if (tx is not null)
+                await tx.CommitAsync(ct);
 
             return await GetAsync(contract.Id, ct);
         }
         catch (Exception ex) when (IsConcurrencyConflict(ex))
         {
             throw new BusinessRuleException(
-                "Someone else changed this data at the same time. Reload the page and try again.");
+                "Có người khác vừa thay đổi dữ liệu này. Hãy tải lại trang và thử lại.");
         }
         finally
         {
-            if (tx is not null) await tx.DisposeAsync();
+            if (tx is not null)
+                await tx.DisposeAsync();
         }
     }
 
@@ -90,16 +110,17 @@ public class ContractService
 
     public async Task<ContractDto> GetAsync(Guid id, CancellationToken ct = default) =>
         await _db.Contracts.Where(c => c.Id == id).Select(Projection).FirstOrDefaultAsync(ct)
-        ?? throw new NotFoundException("Contract not found.");
+        ?? throw new NotFoundException("Không tìm thấy hợp đồng.");
 
     /// <summary>The paper contract, ready to print. Students may only open their own.</summary>
     public async Task<ContractDocumentDto> GetDocumentAsync(Guid id, Guid? requesterStudentId, CancellationToken ct = default)
     {
         var c = await _db.Contracts.Include(x => x.Student).Include(x => x.Room!.Building)
             .FirstOrDefaultAsync(x => x.Id == id, ct)
-            ?? throw new NotFoundException("Contract not found.");
+            ?? throw new NotFoundException("Không tìm thấy hợp đồng.");
+
         if (requesterStudentId is not null && c.StudentId != requesterStudentId)
-            throw new ForbiddenException("You can only view your own contract.");
+            throw new ForbiddenException("Bạn chỉ có thể xem hợp đồng của chính mình.");
 
         return new ContractDocumentDto(c.Id, c.ContractNumber, c.SignedOn,
             c.Student!.StudentCode, c.Student.FullName, c.Student.Email, c.Student.Phone,
@@ -122,6 +143,72 @@ public class ContractService
     }
 
     /// <summary>
+    /// Staff confirms a newly created contract.
+    /// The contract then waits for the student's decision.
+    /// </summary>
+    public async Task<ContractDto> ConfirmByStaffAsync(
+        Guid id,
+        CancellationToken ct = default,
+        Guid? actorId = null)
+    {
+        var contract = await FindAsync(id, ct);
+
+        contract.ConfirmByStaff(_clock.UtcNow);
+        Record(contract, ContractAction.StaffConfirmed, actorId);
+
+        await SaveContractChangesAsync(ct);
+
+        return await GetAsync(id, ct);
+    }
+
+    /// <summary>
+    /// Student confirms their own contract.
+    /// The contract becomes active after confirmation.
+    /// </summary>
+    public async Task<ContractDto> ConfirmByStudentAsync(
+        Guid id,
+        Guid studentId,
+        CancellationToken ct = default,
+        Guid? actorId = null)
+    {
+        var contract = await FindAsync(id, ct);
+
+        if (contract.StudentId != studentId)
+            throw new ForbiddenException("Bạn chỉ có thể xác nhận hợp đồng của chính mình.");
+
+        contract.ConfirmByStudent(_clock.UtcNow);
+        Record(contract, ContractAction.StudentConfirmed, actorId);
+
+        await SaveContractChangesAsync(ct);
+
+        return await GetAsync(id, ct);
+    }
+
+    /// <summary>
+    /// Student rejects their own contract.
+    /// Rejected contracts no longer reserve room capacity.
+    /// </summary>
+    public async Task<ContractDto> RejectByStudentAsync(
+        Guid id,
+        Guid studentId,
+        string? reason,
+        CancellationToken ct = default,
+        Guid? actorId = null)
+    {
+        var contract = await FindAsync(id, ct);
+
+        if (contract.StudentId != studentId)
+            throw new ForbiddenException("Bạn chỉ có thể từ chối hợp đồng của chính mình.");
+
+        contract.RejectByStudent(_clock.UtcNow, reason);
+        Record(contract, ContractAction.StudentRejected, actorId);
+
+        await SaveContractChangesAsync(ct);
+
+        return await GetAsync(id, ct);
+    }
+
+    /// <summary>
     /// Ends a contract early (checkout), which frees the bed.
     /// Rule: the student must first pay every invoice, including those of earlier contracts.
     /// </summary>
@@ -131,13 +218,14 @@ public class ContractService
         var contract = await FindAsync(id, ct);
         var unpaid = await _db.Invoices.CountAsync(
             i => i.Contract!.StudentId == contract.StudentId && i.Status == InvoiceStatus.Unpaid, ct);
+
         if (unpaid > 0)
             throw new BusinessRuleException(
-                $"The student still has {unpaid} unpaid invoice(s); collect them before terminating the contract.");
+                $"Sinh viên vẫn còn {unpaid} hóa đơn chưa thanh toán; hãy thu đủ trước khi chấm dứt hợp đồng.");
 
         contract.Terminate(_clock.Today, reason);
         Record(contract, ContractAction.Terminated, actorId);
-        await _db.SaveChangesAsync(ct);
+        await SaveContractChangesAsync(ct);
         return await GetAsync(id, ct);
     }
 
@@ -148,7 +236,7 @@ public class ContractService
         var oldEndDate = contract.EndDate;
         contract.Renew(request.NewEndDate, _clock.Today);
         Record(contract, ContractAction.Renewed, actorId, oldEndDate);
-        await _db.SaveChangesAsync(ct);
+        await SaveContractChangesAsync(ct);
         return await GetAsync(id, ct);
     }
 
@@ -159,9 +247,14 @@ public class ContractService
         var overdue = await _db.Contracts
             .Where(c => c.Status == ContractStatus.Active && c.EndDate < today)
             .ToListAsync(ct);
-        foreach (var c in overdue) Record(c, ContractAction.Expired, actorId: null);
-        foreach (var c in overdue) c.MarkExpired();
-        await _db.SaveChangesAsync(ct);
+
+        foreach (var c in overdue)
+            Record(c, ContractAction.Expired, actorId: null);
+
+        foreach (var c in overdue)
+            c.MarkExpired();
+
+        await SaveContractChangesAsync(ct);
         return overdue.Count;
     }
 
@@ -169,10 +262,12 @@ public class ContractService
     public async Task<QrTokenDto> GetQrTokenAsync(Guid contractId, Guid? requesterStudentId, CancellationToken ct = default)
     {
         var contract = await FindAsync(contractId, ct);
+
         if (requesterStudentId is not null && contract.StudentId != requesterStudentId)
-            throw new ForbiddenException("You can only view the QR code of your own contract.");
+            throw new ForbiddenException("Bạn chỉ có thể xem mã QR của hợp đồng của chính mình.");
+
         if (!contract.IsInEffectOn(_clock.Today))
-            throw new BusinessRuleException("Contract is not in effect; no QR code can be issued.");
+            throw new BusinessRuleException("Hợp đồng chưa có hiệu lực; không thể cấp mã QR.");
 
         var expires = contract.QrExpiresAtUtc();
         return new QrTokenDto(_qr.Issue(contract.Id, expires), expires);
@@ -186,7 +281,7 @@ public class ContractService
 
     private async Task<Contract> FindAsync(Guid id, CancellationToken ct) =>
         await _db.Contracts.FirstOrDefaultAsync(c => c.Id == id, ct)
-        ?? throw new NotFoundException("Contract not found.");
+        ?? throw new NotFoundException("Không tìm thấy hợp đồng.");
 
     /// <summary>Adds a history line; the caller's SaveChanges stores it together with the change itself.</summary>
     private void Record(Contract contract, ContractAction action, Guid? actorId, DateOnly? oldEndDate = null) =>
@@ -205,11 +300,27 @@ public class ContractService
 
     /// <summary>
     /// True when the database refused the change because of another simultaneous request:
-    /// 40001 = serialization failure, 23505 = unique index violated (second active contract or duplicate number).
+    /// 40001 = serialization failure, 23505 = unique index violated (second contract or duplicate number).
     /// </summary>
     private static bool IsConcurrencyConflict(Exception ex) =>
         ex is DbUpdateConcurrencyException
         || ex.GetBaseException() is DbException { SqlState: "40001" or "23505" };
+
+    /// <summary>
+    /// Saves contract changes and translates concurrent updates into a business conflict.
+    /// </summary>
+    private async Task SaveContractChangesAsync(CancellationToken ct)
+    {
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+        }
+        catch (Exception ex) when (IsConcurrencyConflict(ex))
+        {
+            throw new BusinessRuleException(
+                "Hợp đồng vừa được người khác thay đổi. Hãy tải lại trang và thử lại.");
+        }
+    }
 
     private static readonly System.Linq.Expressions.Expression<Func<Contract, ContractDto>> Projection = c =>
         new ContractDto(c.Id, c.StudentId, c.Student!.StudentCode, c.Student.FullName,

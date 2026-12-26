@@ -50,9 +50,9 @@ public class GateService
             .FirstOrDefaultAsync(c => c.Id == payload!.ContractId, ct);
 
         if (contract is null)
-            return await DenyAsync(payload!.ContractId, "Contract does not exist.", ct);
+            return await DenyAsync(payload!.ContractId, "Hợp đồng không tồn tại.", ct);
         if (!contract.IsInEffectOn(_clock.Today))
-            return await DenyAsync(contract.Id, $"Contract is not in effect (status: {contract.Status}).", ct);
+            return await DenyAsync(contract.Id, $"Hợp đồng chưa có hiệu lực (trạng thái: {contract.Status}).", ct);
 
         var accessCode = await _db.GateAccessCodes
             .FirstOrDefaultAsync(g => g.ContractId == contract.Id, ct);
@@ -65,14 +65,14 @@ public class GateService
         }
 
         var room = $"{contract.Room!.Building!.Name}-{contract.Room.Number}";
-        _db.GateLogs.Add(new GateAccessLog(contract.Id, now, true, "Access granted."));
+        _db.GateLogs.Add(new GateAccessLog(contract.Id, now, true, "Được phép vào."));
         await _db.SaveChangesAsync(ct);
 
         _logger?.LogInformation(
             "Gate QR scan granted for student {StudentCode} (contract {ContractId}, room {Room}).",
             contract.Student!.StudentCode, contract.Id, room);
 
-        return new GateScanResult(true, "Access granted.", contract.Student!.StudentCode, contract.Student.FullName, room);
+        return new GateScanResult(true, "Được phép vào.", contract.Student!.StudentCode, contract.Student.FullName, room);
     }
 
     /// <summary>Returns the active QR access code metadata for the currently signed-in student.</summary>
@@ -85,7 +85,7 @@ public class GateService
             .Where(c => c.StudentId == studentId && c.Status == ContractStatus.Active && c.EndDate >= today)
             .OrderByDescending(c => c.StartDate)
             .FirstOrDefaultAsync(ct)
-            ?? throw new NotFoundException("You do not have an active dormitory contract.");
+            ?? throw new NotFoundException("Bạn chưa có hợp đồng ký túc xá đang hiệu lực.");
 
         return await EnsureAccessCodeDtoAsync(contract, ct);
     }
@@ -97,12 +97,12 @@ public class GateService
             .Include(c => c.Student)
             .Include(c => c.Room).ThenInclude(r => r!.Building)
             .FirstOrDefaultAsync(c => c.Id == contractId, ct)
-            ?? throw new NotFoundException("Contract not found.");
+            ?? throw new NotFoundException("Không tìm thấy hợp đồng.");
 
         if (requesterStudentId is not null && contract.StudentId != requesterStudentId)
-            throw new ForbiddenException("You can only view the QR code of your own contract.");
+            throw new ForbiddenException("Bạn chỉ có thể xem mã QR của hợp đồng của chính mình.");
         if (!contract.IsInEffectOn(_clock.Today))
-            throw new BusinessRuleException("Contract is not in effect; no QR code can be issued.");
+            throw new BusinessRuleException("Hợp đồng chưa có hiệu lực; không thể cấp mã QR.");
 
         return await EnsureAccessCodeDtoAsync(contract, ct);
     }

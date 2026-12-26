@@ -44,7 +44,7 @@ public class BillingService
         if (await _db.UtilityReadings.AnyAsync(
                 u => u.RoomId == room.Id && u.Month == request.Month && u.Year == request.Year, ct))
             throw new BusinessRuleException(
-                $"A reading for room {room.Number} in {request.Month}/{request.Year} is already recorded.");
+                $"Đã ghi nhận chỉ số của phòng {room.Number} tháng {request.Month}/{request.Year}.");
         await EnsureNoLaterReadingAsync(room.Id, request.Month, request.Year, ct);
 
         var reading = UtilityReading.Create(room.Id, request.Month, request.Year,
@@ -178,9 +178,9 @@ public class BillingService
     public async Task<InvoiceDto> GetAsync(Guid id, Guid? requesterStudentId, CancellationToken ct = default)
     {
         var invoice = await _db.Invoices.Include(i => i.Contract).FirstOrDefaultAsync(i => i.Id == id, ct)
-            ?? throw new NotFoundException("Invoice not found.");
+            ?? throw new NotFoundException("Không tìm thấy hóa đơn.");
         if (requesterStudentId is not null && invoice.Contract!.StudentId != requesterStudentId)
-            throw new ForbiddenException("You can only view your own invoices.");
+            throw new ForbiddenException("Bạn chỉ có thể xem hóa đơn của chính mình.");
 
         return await _db.Invoices.Where(i => i.Id == id).Select(Projection).FirstAsync(ct);
     }
@@ -189,7 +189,7 @@ public class BillingService
     public async Task<InvoiceDto> PayAsync(Guid id, CancellationToken ct = default)
     {
         var invoice = await _db.Invoices.FirstOrDefaultAsync(i => i.Id == id, ct)
-            ?? throw new NotFoundException("Invoice not found.");
+            ?? throw new NotFoundException("Không tìm thấy hóa đơn.");
         invoice.MarkPaid(_clock.UtcNow);
         await _db.SaveChangesAsync(ct);
 
@@ -229,12 +229,12 @@ public class BillingService
             .Select(c => c.Id)
             .ToListAsync(ct);
         if (contractIds.Count == 0)
-            throw new BusinessRuleException("No resident lived in this room during the selected month.");
+            throw new BusinessRuleException("Không có sinh viên nào ở phòng này trong tháng đã chọn.");
 
         var invoiced = await _db.Invoices.AnyAsync(i => contractIds.Contains(i.ContractId)
                                                         && i.Month == request.Month && i.Year == request.Year, ct);
         if (invoiced && forGeneration)
-            throw new BusinessRuleException($"Invoices for room {room.Number} in {request.Month}/{request.Year} already exist.");
+            throw new BusinessRuleException($"Hóa đơn của phòng {room.Number} tháng {request.Month}/{request.Year} đã tồn tại.");
 
         var existing = await _db.UtilityReadings.FirstOrDefaultAsync(
             u => u.RoomId == room.Id && u.Month == request.Month && u.Year == request.Year, ct);
@@ -243,20 +243,20 @@ public class BillingService
             if ((request.ElectricReading is not null && request.ElectricReading != existing.ElectricReading)
                 || (request.WaterReading is not null && request.WaterReading != existing.WaterReading))
                 throw new BusinessRuleException(
-                    "The submitted readings differ from the readings already recorded for this month.");
+                    "Chỉ số đã nhập khác với chỉ số đã ghi nhận trong tháng này.");
 
             return new RoomBill(room, request.Month, request.Year, contractIds, invoiced, existing,
                 existing.PreviousElectric, existing.PreviousWater, existing.ElectricReading, existing.WaterReading);
         }
 
         if (request.ElectricReading is null || request.WaterReading is null)
-            throw new BusinessRuleException("Electric and water readings are required for this month.");
+            throw new BusinessRuleException("Cần nhập chỉ số điện và nước cho tháng này.");
         await EnsureNoLaterReadingAsync(room.Id, request.Month, request.Year, ct);
 
         var newElectric = request.ElectricReading.Value;
         var newWater = request.WaterReading.Value;
         if (newElectric < room.LastElectricReading || newWater < room.LastWaterReading)
-            throw new BusinessRuleException("New meter readings cannot be lower than the previous readings.");
+            throw new BusinessRuleException("Chỉ số mới không được thấp hơn chỉ số trước đó.");
 
         return new RoomBill(room, request.Month, request.Year, contractIds, invoiced, null,
             room.LastElectricReading, room.LastWaterReading, newElectric, newWater);
@@ -264,22 +264,22 @@ public class BillingService
 
     private async Task<Room> FindRoomAsync(Guid roomId, CancellationToken ct) =>
         await _db.Rooms.Include(r => r.Building).FirstOrDefaultAsync(r => r.Id == roomId, ct)
-        ?? throw new NotFoundException("Room not found.");
+        ?? throw new NotFoundException("Không tìm thấy phòng.");
 
     private async Task EnsureNoLaterReadingAsync(Guid roomId, int month, int year, CancellationToken ct)
     {
         var hasLater = await _db.UtilityReadings.AnyAsync(
             u => u.RoomId == roomId && (u.Year > year || (u.Year == year && u.Month > month)), ct);
         if (hasLater)
-            throw new BusinessRuleException("A reading for a later month has already been recorded for this room.");
+            throw new BusinessRuleException("Phòng này đã có chỉ số của tháng sau.");
     }
 
     private static void ValidatePeriod(int month, int year)
     {
         if (month is < 1 or > 12)
-            throw new BusinessRuleException("Month must be between 1 and 12.");
+            throw new BusinessRuleException("Tháng phải từ 1 đến 12.");
         if (year is < 2000 or > 2100)
-            throw new BusinessRuleException("Year is out of the supported range.");
+            throw new BusinessRuleException("Năm nằm ngoài phạm vi hỗ trợ.");
     }
 
     private static string RoomLabel(Room room) => $"{room.Building?.Name}-{room.Number}";

@@ -33,11 +33,11 @@ public class UtilityReading
         decimal electricReading, decimal waterReading, DateTime recordedAtUtc)
     {
         if (month is < 1 or > 12)
-            throw new BusinessRuleException("Month must be between 1 and 12.");
+            throw new BusinessRuleException("Tháng phải từ 1 đến 12.");
         if (electricReading < previousElectric)
-            throw new BusinessRuleException("Electric reading cannot be lower than the previous reading.");
+            throw new BusinessRuleException("Chỉ số điện không được thấp hơn lần trước.");
         if (waterReading < previousWater)
-            throw new BusinessRuleException("Water reading cannot be lower than the previous reading.");
+            throw new BusinessRuleException("Chỉ số nước không được thấp hơn lần trước.");
 
         return new UtilityReading
         {

@@ -1,3 +1,4 @@
+
 namespace DormHub.Domain.Entities;
 
 /// <summary>
@@ -7,33 +8,41 @@ namespace DormHub.Domain.Entities;
 public class ContractHistory
 {
     public Guid Id { get; private set; } = Guid.NewGuid();
+
     public Guid ContractId { get; private set; }
     public Contract? Contract { get; private set; }
+
     public ContractAction Action { get; private set; }
 
-    /// <summary>End date before a renewal; null for every other action.</summary>
     public DateOnly? OldEndDate { get; private set; }
 
-    /// <summary>End date of the contract right after the action.</summary>
     public DateOnly EndDate { get; private set; }
 
-    /// <summary>Termination reason, when there is one.</summary>
+    /// <summary>Termination or rejection reason, when available.</summary>
     public string? Note { get; private set; }
 
-    /// <summary>Account that did it; null when the system did (seed data, expiry job).</summary>
     public Guid? PerformedBy { get; private set; }
+
     public DateTime OccurredAtUtc { get; private set; }
 
     private ContractHistory() { }
 
-    public ContractHistory(Contract contract, ContractAction action, Guid? performedBy, DateTime occurredAtUtc,
+    public ContractHistory(
+        Contract contract,
+        ContractAction action,
+        Guid? performedBy,
+        DateTime occurredAtUtc,
         DateOnly? oldEndDate = null)
     {
         ContractId = contract.Id;
         Action = action;
         OldEndDate = oldEndDate;
         EndDate = contract.EndDate;
-        Note = contract.TerminationReason;
+
+        Note = action == ContractAction.StudentRejected
+            ? contract.RejectionReason
+            : contract.TerminationReason;
+
         PerformedBy = performedBy;
         OccurredAtUtc = occurredAtUtc;
     }

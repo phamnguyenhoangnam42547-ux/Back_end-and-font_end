@@ -81,6 +81,11 @@ export default function MyApplicationsPage() {
   const activeContract = data?.contracts.find(
     (item) => item.status === "Active" && item.endDate >= vietnamToday()
   );
+  // Đơn đã duyệt nhưng hợp đồng chưa được hai bên xác nhận: cũng không được nộp đơn mới.
+  const awaitingContract = data?.contracts.find(
+    (item) =>
+      item.status === "PendingStaffConfirmation" || item.status === "PendingStudentConfirmation"
+  );
 
   return (
     <>
@@ -100,11 +105,17 @@ export default function MyApplicationsPage() {
             {formatDate(activeContract.endDate)}. Muốn ở tiếp, bạn liên hệ ban quản lý để gia hạn.
           </p>
         )}
+        {!activeContract && awaitingContract && (
+          <p>
+            Bạn đang có hợp đồng {awaitingContract.contractNumber} chờ xác nhận. Hãy hoàn tất hợp đồng đó
+            trong mục "Hợp đồng của tôi" trước khi nộp đơn mới.
+          </p>
+        )}
         {!activeContract && hasPending && (
           <p>Bạn đã có một đơn đang chờ duyệt. Muốn sửa, hãy hủy đơn đó rồi nộp lại.</p>
         )}
 
-        {data && !activeContract && !hasPending && (
+        {data && !activeContract && !awaitingContract && !hasPending && (
           <form className="bl-form" onSubmit={handleSubmit}>
             <div className="bl-field">
               <label htmlFor="app-start">Ngày bắt đầu ở</label>

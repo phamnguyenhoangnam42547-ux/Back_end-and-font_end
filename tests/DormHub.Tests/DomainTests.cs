@@ -1,3 +1,4 @@
+
 using DormHub.Domain;
 using DormHub.Domain.Common;
 using DormHub.Domain.Entities;
@@ -17,7 +18,7 @@ public class RoomTests
     public void EnsureCanAccommodate_FullRoom_Throws()
     {
         var ex = Assert.Throws<BusinessRuleException>(() => NewRoom(2).EnsureCanAccommodate(2));
-        Assert.Contains("full", ex.Message);
+        Assert.Contains("đầy", ex.Message);
     }
 
     [Fact]
@@ -67,33 +68,66 @@ public class ContractTests
 {
     private static readonly DateOnly Today = new(2026, 11, 14);
 
-    private static Contract NewContract(int months = 6) =>
-        Contract.Create(Guid.NewGuid(), Guid.NewGuid(), Today, Today.AddMonths(months), Today, "HD-2026-0001", 300_000m);
+    // Tạo hợp đồng theo đúng quy trình mới:
+    // PendingStaffConfirmation -> PendingStudentConfirmation -> Active.
+    private static Contract NewContract(int months = 6)
+    {
+        var contract = Contract.Create(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            Today,
+            Today.AddMonths(months),
+            Today,
+            "HD-2026-0001",
+            300_000m);
+
+        var confirmedAt = new DateTime(2026, 11, 14, 3, 0, 0, DateTimeKind.Utc);
+
+        contract.ConfirmByStaff(confirmedAt);
+        contract.ConfirmByStudent(confirmedAt.AddMinutes(1));
+
+        return contract;
+    }
 
     [Fact]
-    public void Create_ValidDates_IsActive()
+    public void Create_ValidDates_StartsPendingStaffConfirmation()
     {
-        var c = NewContract();
-        Assert.Equal(ContractStatus.Active, c.Status);
-        Assert.True(c.IsInEffectOn(Today));
-        Assert.False(c.IsInEffectOn(Today.AddDays(-1)));
-        Assert.False(c.IsInEffectOn(Today.AddMonths(7)));
+        var c = Contract.Create(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            Today,
+            Today.AddMonths(6),
+            Today,
+            "HD-2026-0001",
+            300_000m);
+
+        Assert.Equal(ContractStatus.PendingStaffConfirmation, c.Status);
+        Assert.False(c.IsInEffectOn(Today));
+        Assert.True(c.HoldsRoomCapacityOn(Today));
     }
 
     [Fact]
     public void Create_InvalidDates_Throws()
     {
         var g = Guid.NewGuid();
-        Assert.Throws<BusinessRuleException>(() => Contract.Create(g, g, Today, Today, Today, "HD-2026-0001", 300_000m));
-        Assert.Throws<BusinessRuleException>(() => Contract.Create(g, g, Today, Today.AddDays(10), Today, "HD-2026-0001", 300_000m));
-        Assert.Throws<BusinessRuleException>(() => Contract.Create(g, g, Today.AddMonths(-6), Today.AddMonths(-3), Today, "HD-2026-0001", 300_000m));
+
+        Assert.Throws<BusinessRuleException>(() =>
+            Contract.Create(g, g, Today, Today, Today, "HD-2026-0001", 300_000m));
+
+        Assert.Throws<BusinessRuleException>(() =>
+            Contract.Create(g, g, Today, Today.AddDays(10), Today, "HD-2026-0001", 300_000m));
+
+        Assert.Throws<BusinessRuleException>(() =>
+            Contract.Create(g, g, Today.AddMonths(-6), Today.AddMonths(-3), Today, "HD-2026-0001", 300_000m));
     }
 
     [Fact]
     public void Terminate_ActiveContract_ChangesStatus_AndSecondTerminateThrows()
     {
         var c = NewContract();
+
         c.Terminate(Today);
+
         Assert.Equal(ContractStatus.Terminated, c.Status);
         Assert.Equal(Today, c.TerminatedOn);
         Assert.False(c.IsInEffectOn(Today));
@@ -105,7 +139,9 @@ public class ContractTests
     {
         var c = NewContract();
         var newEnd = c.EndDate.AddMonths(3);
+
         c.Renew(newEnd, Today);
+
         Assert.Equal(newEnd, c.EndDate);
         Assert.Throws<BusinessRuleException>(() => c.Renew(newEnd, Today));
     }
@@ -117,9 +153,11 @@ public class ContractTests
         onTime.Renew(onTime.EndDate.AddMonths(3), today: onTime.EndDate);
 
         var late = NewContract();
+
         var ex = Assert.Throws<BusinessRuleException>(
             () => late.Renew(late.EndDate.AddMonths(3), today: late.EndDate.AddDays(1)));
-        Assert.Contains("already ended", ex.Message);
+
+        Assert.Contains("đã kết thúc", ex.Message);
     }
 
     [Fact]
@@ -135,10 +173,12 @@ public class ContractTests
     public void Terminate_KeepsTrimmedReason_AndRejectsTooShortOne()
     {
         var c = NewContract();
+
         Assert.Throws<BusinessRuleException>(() => c.Terminate(Today, " no "));
         Assert.Equal(ContractStatus.Active, c.Status);
 
         c.Terminate(Today, "  Moved out  ");
+
         Assert.Equal("Moved out", c.TerminationReason);
     }
 
@@ -146,7 +186,9 @@ public class ContractTests
     public void Renew_TerminatedContract_Throws()
     {
         var c = NewContract();
+
         c.Terminate(Today);
+
         Assert.Throws<BusinessRuleException>(() => c.Renew(Today.AddYears(1), Today));
     }
 
@@ -154,12 +196,16 @@ public class ContractTests
     public void MarkExpired_OnlyAffectsActive()
     {
         var c = NewContract();
+
         c.MarkExpired();
+
         Assert.Equal(ContractStatus.Expired, c.Status);
 
         var t = NewContract();
+
         t.Terminate(Today);
         t.MarkExpired();
+
         Assert.Equal(ContractStatus.Terminated, t.Status);
     }
 
@@ -167,8 +213,19 @@ public class ContractTests
     public void QrExpiresAtUtc_IsEndOfLastContractDayInVietnamTime()
     {
         var c = NewContract();
-        var expected = new DateTime(c.EndDate.Year, c.EndDate.Month, c.EndDate.Day, 16, 59, 59, DateTimeKind.Utc);
-        Assert.Equal(expected, c.QrExpiresAtUtc().AddTicks(-(c.QrExpiresAtUtc().Ticks % TimeSpan.TicksPerSecond)));
+
+        var expected = new DateTime(
+            c.EndDate.Year,
+            c.EndDate.Month,
+            c.EndDate.Day,
+            16,
+            59,
+            59,
+            DateTimeKind.Utc);
+
+        Assert.Equal(
+            expected,
+            c.QrExpiresAtUtc().AddTicks(-(c.QrExpiresAtUtc().Ticks % TimeSpan.TicksPerSecond)));
     }
 }
 
@@ -196,11 +253,22 @@ public class InvoiceAndBillingTests
     [Fact]
     public void Invoice_Create_SumsComponents_AndPayTwiceThrows()
     {
-        var inv = Invoice.Create(Guid.NewGuid(), 11, 2026, 10, 2, 20_000, 20_000, 300_000, new DateOnly(2026, 12, 1));
+        var inv = Invoice.Create(
+            Guid.NewGuid(),
+            11,
+            2026,
+            10,
+            2,
+            20_000,
+            20_000,
+            300_000,
+            new DateOnly(2026, 12, 1));
+
         Assert.Equal(340_000m, inv.TotalAmount);
         Assert.Equal(InvoiceStatus.Unpaid, inv.Status);
 
         inv.MarkPaid(DateTime.UtcNow);
+
         Assert.Equal(InvoiceStatus.Paid, inv.Status);
         Assert.NotNull(inv.PaidAtUtc);
         Assert.Throws<BusinessRuleException>(() => inv.MarkPaid(DateTime.UtcNow));
@@ -211,6 +279,7 @@ public class InvoiceAndBillingTests
     {
         Assert.Throws<BusinessRuleException>(() =>
             Invoice.Create(Guid.NewGuid(), 13, 2026, 1, 1, 0, 0, 0, new DateOnly(2026, 12, 1)));
+
         Assert.Throws<BusinessRuleException>(() =>
             Invoice.Create(Guid.NewGuid(), 1, 2026, -1, 1, 0, 0, 0, new DateOnly(2026, 12, 1)));
     }
@@ -234,7 +303,9 @@ public class EntityValidationTests
     {
         Assert.Throws<BusinessRuleException>(() => new AppUser("sv1", "hash", UserRole.Student));
         Assert.Throws<BusinessRuleException>(() => new AppUser(" ", "hash", UserRole.Admin));
+
         var ok = new AppUser("admin", "hash", UserRole.Admin);
+
         Assert.Null(ok.StudentId);
     }
 }

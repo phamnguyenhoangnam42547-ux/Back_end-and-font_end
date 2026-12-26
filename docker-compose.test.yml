@@ -1,0 +1,8 @@
+services:
+  db:
+    ports: !override
+      - "5434:5432"
+
+  api:
+    ports: !override
+      - "8081:8080"

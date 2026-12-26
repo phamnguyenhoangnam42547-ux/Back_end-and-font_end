@@ -44,13 +44,24 @@ public static class DbSeeder
             db.Users.Add(new AppUser(s.StudentCode, hasher.Hash(StudentPassword), UserRole.Student, s.Id));
 
         var today = clock.Today;
-        db.Contracts.Add(Contract.Create(students[0].Id, rooms[0].Id, today.AddDays(-30), today.AddMonths(5), today,
-            Contract.FormatNumber(today.Year, 1), rooms[0].MonthlyPrice));
-        db.Contracts.Add(Contract.Create(students[1].Id, rooms[3].Id, today.AddDays(-10), today.AddMonths(4), today,
-            Contract.FormatNumber(today.Year, 2), rooms[3].MonthlyPrice));
+        var seededContracts = new[]
+        {
+            Contract.Create(students[0].Id, rooms[0].Id, today.AddDays(-30), today.AddMonths(5), today,
+                Contract.FormatNumber(today.Year, 1), rooms[0].MonthlyPrice),
+            Contract.Create(students[1].Id, rooms[3].Id, today.AddDays(-10), today.AddMonths(4), today,
+                Contract.FormatNumber(today.Year, 2), rooms[3].MonthlyPrice)
+        };
 
-        foreach (var contract in db.Contracts.Local.ToList())
+        // Hợp đồng mẫu đã qua đủ hai bước xác nhận, nên có hiệu lực ngay khi seed.
+        foreach (var contract in seededContracts)
+        {
+            contract.ConfirmByStaff(clock.UtcNow);
+            contract.ConfirmByStudent(clock.UtcNow);
+            db.Contracts.Add(contract);
             db.ContractHistories.Add(new ContractHistory(contract, ContractAction.Created, null, clock.UtcNow));
+            db.ContractHistories.Add(new ContractHistory(contract, ContractAction.StaffConfirmed, null, clock.UtcNow));
+            db.ContractHistories.Add(new ContractHistory(contract, ContractAction.StudentConfirmed, null, clock.UtcNow));
+        }
 
         await db.SaveChangesAsync();
     }

@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   getErrorMessage,
   renewContract,
+  staffConfirmContract,
   terminateContract,
   type Contract,
 } from "../../services/api";
@@ -13,10 +14,12 @@ import "./contracts.css";
 interface Props {
   contract: Contract;
   onChanged: (contract: Contract) => void;
+  /** Nhân viên/quản lý được xác nhận bước đầu của hợp đồng mới. */
+  isStaff?: boolean;
 }
 
-/** Gia hạn thêm 1 hoặc 2 năm, hoặc chấm dứt hợp đồng đang hiệu lực. */
-export default function ContractActions({ contract, onChanged }: Props) {
+/** Nhân viên xác nhận hợp đồng mới; gia hạn hoặc chấm dứt hợp đồng đang hiệu lực. */
+export default function ContractActions({ contract, onChanged, isStaff = false }: Props) {
   const [mode, setMode] = useState<"renew" | "terminate" | null>(null);
   const [years, setYears] = useState(1);
   const [reason, setReason] = useState("");
@@ -52,6 +55,24 @@ export default function ContractActions({ contract, onChanged }: Props) {
 
   return (
     <div className="ct-actions">
+      {isStaff && contract.status === "PendingStaffConfirmation" && (
+        <div className="bl-actions">
+          <button
+            type="button"
+            className="bl-btn bl-btn-primary"
+            disabled={busy}
+            onClick={() =>
+              void run(
+                () => staffConfirmContract(contract.id),
+                "Đã xác nhận. Chờ sinh viên đồng ý hoặc từ chối."
+              )
+            }
+          >
+            Xác nhận hợp đồng
+          </button>
+        </div>
+      )}
+
       {active && mode === null && (
         <div className="bl-actions">
           {canRenew && (
