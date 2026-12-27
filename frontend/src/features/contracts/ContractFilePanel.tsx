@@ -19,7 +19,25 @@ interface Props {
 }
 
 const MAX_BYTES = 10 * 1024 * 1024;
-const ALLOWED_TYPES = new Set(["application/pdf", "image/png", "image/jpeg", "image/webp"]);
+const ALLOWED_TYPES = new Set([
+  "application/pdf",
+  "image/png",
+  "image/jpeg",
+  "image/jpg",
+  "image/webp",
+]);
+const ALLOWED_EXTENSIONS = new Set([".pdf", ".png", ".jpg", ".jpeg", ".webp"]);
+
+const isAllowedContractFile = (file: File) => {
+  const type = (file.type || "").toLowerCase();
+  if (ALLOWED_TYPES.has(type)) return true;
+  if (type === "" || type === "application/octet-stream") {
+    const dot = file.name.lastIndexOf(".");
+    const ext = dot >= 0 ? file.name.slice(dot).toLowerCase() : "";
+    return ALLOWED_EXTENSIONS.has(ext);
+  }
+  return false;
+};
 
 const formatBytes = (bytes: number) => {
   if (bytes < 1024) return `${bytes} B`;
@@ -63,7 +81,7 @@ export default function ContractFilePanel({ contractId, isAdmin, onChanged }: Pr
 
     setError("");
     setMessage("");
-    if (!ALLOWED_TYPES.has(file.type)) {
+    if (!isAllowedContractFile(file)) {
       setError("Chỉ hỗ trợ tệp PDF, PNG, JPG hoặc WEBP.");
       return;
     }

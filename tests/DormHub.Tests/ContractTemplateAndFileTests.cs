@@ -58,10 +58,17 @@ public class ContractTemplateAndFileTests
         Assert.Equal(2, (await f.Contracts.ListTemplateVersionsAsync()).Count);
         Assert.Equal(2, (await f.Contracts.ListTemplateVersionsAsync())[0].Version);
 
-        var doc = await f.Contracts.GetDocumentAsync(contract.Id, student.Id);
-        Assert.NotNull(doc.Template);
-        Assert.Equal(2, doc.Template!.Version);
-        Assert.Equal("HỢP ĐỒNG KTX 2027 BẢN MỚI", doc.Template.Title);
+        var docOld = await f.Contracts.GetDocumentAsync(contract.Id, student.Id);
+        Assert.NotNull(docOld.Template);
+        Assert.Equal(0, docOld.Template!.Version);
+        Assert.Equal(ContractTemplate.DefaultTitle, docOld.Template.Title);
+
+        var student2 = await f.AddStudentAsync("SV002");
+        var contractNew = await f.AssignAsync(student2.Id, room.Id);
+        var docNew = await f.Contracts.GetDocumentAsync(contractNew.Id, student2.Id);
+        Assert.NotNull(docNew.Template);
+        Assert.Equal(2, docNew.Template!.Version);
+        Assert.Equal("HỢP ĐỒNG KTX 2027 BẢN MỚI", docNew.Template.Title);
     }
 
     [Fact]

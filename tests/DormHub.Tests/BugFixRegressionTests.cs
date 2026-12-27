@@ -232,7 +232,10 @@ public class BugFixRegressionTests
         Assert.Equal(c.ContractNumber, transferred.ContractNumber);
         Assert.Contains(history, h => h.Action == ContractAction.Transferred
                                       && h.PerformedBy == "manager"
-                                      && h.Note == "Chuyển từ phòng A101 sang phòng A102");
+                                      && h.Note != null
+                                      && h.Note.StartsWith("Chuyển từ phòng A101 sang phòng A102"));
+        var doc = await contracts.GetDocumentAsync(c.Id, s.Id);
+        Assert.Equal(450_000m, doc.MonthlyPrice);
     }
 
     [Fact]
@@ -319,5 +322,126 @@ public class BugFixRegressionTests
         // After termination -> no room
         await f.Contracts.TerminateAsync(contract.Id);
         Assert.Null((await f.Students.GetAsync(sAssigned.Id)).RoomNumber);
+    }
+
+    [Fact]
+    public async Task StaffCancel_PendingStaffContract_FreesBedAndInvalidatesCache()
+    {
+        var (db, clock, rooms, contracts, _, _, _, _) = CreateEnv();
+        using var _ = db;
+        var today = ((IClock)clock).Today;
+        var manager = new AppUser("manager", "hash", UserRole.Manager);
+        db.Users.Add(manager);
+        var b = await rooms.CreateBuildingAsync(new CreateBuildingRequest("Block A", null));
+        var r = await rooms.CreateRoomAsync(new CreateRoomRequest(b.Id, "A101", 1, 300_000m));
+        var s = new Student("SV001", "Mistaken Student", null, null);
+        db.Students.Add(s);
+        await db.SaveChangesAsync();
+
+        var c = await contracts.CreateAsync(new CreateContractRequest(s.Id, r.Id, today, today.AddMonths(3)));
+        Assert.Empty(await rooms.ListAsync(onlyWithVacancy: true, b.Id));
+
+        var cancelled = await contracts.CancelByStaffAsync(c.Id, "Xếp nhầm phòng", actorId: manager.Id);
+        Assert.Equal(ContractStatus.Rejected, cancelled.Status);
+
+        var vacant = await rooms.ListAsync(onlyWithVacancy: true, b.Id);
+        Assert.Single(vacant);
+        Assert.Equal(r.Id, vacant[0].Id);
+
+        var history = await contracts.GetHistoryAsync(c.Id);
+        Assert.Contains(history, h => h.Action == ContractAction.StaffCancelled
+                                      && h.PerformedBy == "manager"
+                                      && h.Note == "Xếp nhầm phòng");
+
+        // Cannot staff-cancel after staff confirmation
+        var c2 = await contracts.CreateAsync(new CreateContractRequest(s.Id, r.Id, today, today.AddMonths(3)));
+        await contracts.ConfirmByStaffAsync(c2.Id);
+        await Assert.ThrowsAsync<BusinessRuleException>(() => contracts.CancelByStaffAsync(c2.Id, "Too late"));
+    }
+
+    [Fact]
+    public async Task Reading_RejectsFarFuturePeriod_AndDeletesLatestUninvoicedReading()
+    {
+        var (db, clock, rooms, contracts, billing, _, _, _) = CreateEnv();
+        using var _ = db;
+        var today = ((IClock)clock).Today;
+        var b = await rooms.CreateBuildingAsync(new CreateBuildingRequest("Block A", null));
+        var r = await rooms.CreateRoomAsync(new CreateRoomRequest(b.Id, "A101", 2, 300_000m));
+        var s = new Student("SV001", "Student 1", null, null);
+        db.Students.Add(s);
+        await db.SaveChangesAsync();
+        var c = await contracts.CreateAsync(new CreateContractRequest(s.Id, r.Id, today, today.AddMonths(3)));
+        await contracts.ConfirmByStaffAsync(c.Id);
+        await contracts.ConfirmByStudentAsync(c.Id, s.Id);
+
+        // Far future rejected
+        var farFuture = today.AddMonths(3);
+        await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            billing.RecordReadingAsync(new RecordReadingRequest(r.Id, farFuture.Month, farFuture.Year, 100, 10)));
+
+        // Record reading then delete it -> reverts room readings
+        var r1 = await billing.RecordReadingAsync(new RecordReadingRequest(r.Id, today.Month, today.Year, 120, 15));
+        await billing.DeleteReadingAsync(r1.Id);
+        var roomEntity = await db.Rooms.FindAsync(r.Id);
+        Assert.Equal(0m, roomEntity!.LastElectricReading);
+        Assert.Equal(0m, roomEntity.LastWaterReading);
+
+        // Re-record and invoice -> delete must be blocked
+        var r2 = await billing.RecordReadingAsync(new RecordReadingRequest(r.Id, today.Month, today.Year, 100, 10));
+        await billing.GenerateForRoomAsync(new GenerateInvoicesRequest(r.Id, today.Month, today.Year, null, null));
+        await Assert.ThrowsAsync<BusinessRuleException>(() => billing.DeleteReadingAsync(r2.Id));
+    }
+
+    [Fact]
+    public async Task Room_UpdateToMaintenance_RejectedWhenOccupied()
+    {
+        var (db, clock, rooms, contracts, _, _, _, _) = CreateEnv();
+        using var _ = db;
+        var today = ((IClock)clock).Today;
+        var b = await rooms.CreateBuildingAsync(new CreateBuildingRequest("Block A", null));
+        var r = await rooms.CreateRoomAsync(new CreateRoomRequest(b.Id, "A101", 2, 300_000m));
+        var s = new Student("SV001", "Student 1", null, null);
+        db.Students.Add(s);
+        await db.SaveChangesAsync();
+
+        await contracts.CreateAsync(new CreateContractRequest(s.Id, r.Id, today, today.AddMonths(3)));
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            rooms.UpdateAsync(r.Id, new UpdateRoomRequest(null, RoomStatus.Maintenance)));
+    }
+
+    [Fact]
+    public async Task ContractFile_AcceptsImageJpgAndEmptyContentTypeForPdf()
+    {
+        var f = new TestFixture();
+        var admin = new AppUser("admin", "hash", UserRole.Admin);
+        f.Db.Users.Add(admin);
+        var room = await f.AddRoomAsync();
+        var student = await f.AddStudentAsync("SV001");
+        var contract = await f.AssignAsync(student.Id, room.Id);
+
+        var jpegBytes = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10 };
+        var v1 = await f.Contracts.UploadFileAsync(contract.Id, "photo.jpg", "image/jpg", jpegBytes, admin.Id);
+        Assert.Equal("image/jpeg", v1.ContentType);
+
+        var pdfBytes = System.Text.Encoding.ASCII.GetBytes("%PDF-1.4\n%%EOF");
+        var v2 = await f.Contracts.UploadFileAsync(contract.Id, "contract.pdf", "", pdfBytes, admin.Id);
+        Assert.Equal("application/pdf", v2.ContentType);
+    }
+
+    [Fact]
+    public async Task VacantRoomCache_KeyChangesWhenVietnamDateRollsOver()
+    {
+        var clock = new FakeClock { UtcNow = new DateTime(2026, 11, 14, 16, 59, 0, DateTimeKind.Utc) }; // 23:59 VN
+        var distributed = new MemoryDistributedCache(Options.Create(new MemoryDistributedCacheOptions()));
+        var cache = new VacantRoomCache(distributed, NullLogger<VacantRoomCache>.Instance, clock);
+
+        var version = await cache.GetVersionAsync();
+        await cache.SetWithVersionAsync(null, version, new List<RoomDto>());
+        Assert.NotNull(await cache.GetAsync(null));
+
+        // 2 minutes later -> 00:01 next day in Vietnam
+        clock.UtcNow = clock.UtcNow.AddMinutes(2);
+        Assert.Null(await cache.GetAsync(null));
     }
 }
