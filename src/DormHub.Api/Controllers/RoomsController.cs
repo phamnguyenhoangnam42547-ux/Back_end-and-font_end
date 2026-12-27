@@ -33,6 +33,16 @@ public class RoomsController : ControllerBase
     public async Task<ActionResult<List<RoomDto>>> List([FromQuery] bool onlyWithVacancy, [FromQuery] Guid? buildingId,
         CancellationToken ct) => Ok(await _rooms.ListAsync(onlyWithVacancy, buildingId, ct));
 
+    /// <summary>Paginated list of rooms (page starts at 1, max pageSize 100).</summary>
+    [HttpGet("rooms/paged")]
+    public async Task<ActionResult<PagedResult<RoomDto>>> ListPaged(
+        [FromQuery] bool onlyWithVacancy = false,
+        [FromQuery] Guid? buildingId = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = PaginationExtensions.DefaultPageSize,
+        CancellationToken ct = default) =>
+        Ok(await _rooms.ListPagedAsync(onlyWithVacancy, buildingId, page, pageSize, ct));
+
     [HttpGet("rooms/{id:guid}")]
     public async Task<ActionResult<RoomDto>> Get(Guid id, CancellationToken ct) =>
         Ok(await _rooms.GetAsync(id, ct));

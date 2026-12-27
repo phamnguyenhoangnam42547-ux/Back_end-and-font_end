@@ -122,11 +122,28 @@ public class ContractService
 
     public async Task<List<ContractDto>> ListAsync(ContractStatus? status, Guid? studentId, CancellationToken ct = default)
     {
+        var query = BuildListQuery(status, studentId);
+        return await query.OrderByDescending(c => c.StartDate).ThenBy(c => c.ContractNumber).Select(Projection).ToListAsync(ct);
+    }
+
+    public async Task<PagedResult<ContractDto>> ListPagedAsync(
+        ContractStatus? status,
+        Guid? studentId,
+        int page,
+        int pageSize,
+        CancellationToken ct = default) =>
+        await BuildListQuery(status, studentId)
+            .OrderByDescending(c => c.StartDate)
+            .ThenBy(c => c.ContractNumber)
+            .Select(Projection)
+            .ToPagedResultAsync(page, pageSize, ct);
+
+    private IQueryable<Contract> BuildListQuery(ContractStatus? status, Guid? studentId)
+    {
         var query = _db.Contracts.AsQueryable();
         if (status is not null) query = query.Where(c => c.Status == status);
         if (studentId is not null) query = query.Where(c => c.StudentId == studentId);
-
-        return await query.OrderByDescending(c => c.StartDate).Select(Projection).ToListAsync(ct);
+        return query;
     }
 
     public async Task<ContractDto> GetAsync(Guid id, CancellationToken ct = default) =>

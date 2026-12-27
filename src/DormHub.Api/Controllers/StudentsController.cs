@@ -25,6 +25,15 @@ public class StudentsController : ControllerBase
     public async Task<ActionResult<List<StudentDto>>> List([FromQuery] string? search, CancellationToken ct) =>
         Ok(await _students.ListAsync(search, ct));
 
+    /// <summary>Paginated list of students (page starts at 1, max pageSize 100).</summary>
+    [HttpGet("paged")]
+    public async Task<ActionResult<PagedResult<StudentDto>>> ListPaged(
+        [FromQuery] string? search,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = PaginationExtensions.DefaultPageSize,
+        CancellationToken ct = default) =>
+        Ok(await _students.ListPagedAsync(search, page, pageSize, ct));
+
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<StudentDto>> Get(Guid id, CancellationToken ct) =>
         Ok(await _students.GetAsync(id, ct));

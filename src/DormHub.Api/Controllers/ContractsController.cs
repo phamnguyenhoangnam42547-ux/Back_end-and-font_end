@@ -48,6 +48,17 @@ public class ContractsController : ControllerBase
         CancellationToken ct) =>
         Ok(await _contracts.ListAsync(status, studentId, ct));
 
+    /// <summary>Paginated list of contracts (page starts at 1, max pageSize 100).</summary>
+    [HttpGet("contracts/paged")]
+    [Authorize(Roles = "Admin,Manager")]
+    public async Task<ActionResult<PagedResult<ContractDto>>> ListPaged(
+        [FromQuery] ContractStatus? status,
+        [FromQuery] Guid? studentId,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = PaginationExtensions.DefaultPageSize,
+        CancellationToken ct = default) =>
+        Ok(await _contracts.ListPagedAsync(status, studentId, page, pageSize, ct));
+
     [HttpGet("contracts/{id:guid}")]
     [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<ContractDto>> Get(

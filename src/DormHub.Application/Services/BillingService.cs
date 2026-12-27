@@ -224,19 +224,37 @@ public class BillingService
     }
 
     public async Task<List<InvoiceDto>> ListAsync(int? month, int? year, InvoiceStatus? status, Guid? studentId,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        await BuildInvoiceListQuery(month, year, status, studentId)
+            .OrderByDescending(i => i.Year)
+            .ThenByDescending(i => i.Month)
+            .ThenBy(i => i.Contract!.Student!.StudentCode)
+            .Select(Projection).ToListAsync(ct);
+
+    public async Task<PagedResult<InvoiceDto>> ListPagedAsync(
+        int? month,
+        int? year,
+        InvoiceStatus? status,
+        Guid? studentId,
+        int page,
+        int pageSize,
+        CancellationToken ct = default) =>
+        await BuildInvoiceListQuery(month, year, status, studentId)
+            .OrderByDescending(i => i.Year)
+            .ThenByDescending(i => i.Month)
+            .ThenBy(i => i.Contract!.Student!.StudentCode)
+            .Select(Projection)
+            .ToPagedResultAsync(page, pageSize, ct);
+
+    private IQueryable<Invoice> BuildInvoiceListQuery(
+        int? month, int? year, InvoiceStatus? status, Guid? studentId)
     {
         var query = _db.Invoices.AsQueryable();
         if (month is not null) query = query.Where(i => i.Month == month);
         if (year is not null) query = query.Where(i => i.Year == year);
         if (status is not null) query = query.Where(i => i.Status == status);
         if (studentId is not null) query = query.Where(i => i.Contract!.StudentId == studentId);
-
-        return await query
-            .OrderByDescending(i => i.Year)
-            .ThenByDescending(i => i.Month)
-            .ThenBy(i => i.Contract!.Student!.StudentCode)
-            .Select(Projection).ToListAsync(ct);
+        return query;
     }
 
     public async Task<InvoiceDto> GetAsync(Guid id, Guid? requesterStudentId, CancellationToken ct = default)
@@ -302,11 +320,20 @@ public class BillingService
         var existing = await _db.UtilityReadings.FirstOrDefaultAsync(
             u => u.RoomId == room.Id && u.Month == request.Month && u.Year == request.Year, ct);
 
-        var invoiced = (existing?.IsInvoiced ?? false)
-                       || await _db.Invoices.AnyAsync(i => contractIds.Contains(i.ContractId)
-                                                           && i.Month == request.Month && i.Year == request.Year, ct);
+        var invoicedIds = await _db.Invoices
+            .Where(i => contractIds.Contains(i.ContractId)
+                        && i.Month == request.Month && i.Year == request.Year)
+            .Select(i => i.ContractId)
+            .ToListAsync(ct);
+
+        var roomAlreadyInvoiced = existing?.IsInvoiced ?? false;
+        var billableContracts = contracts.Where(c => !invoicedIds.Contains(c.Id)).ToList();
+        var invoiced = roomAlreadyInvoiced || billableContracts.Count == 0;
         if (invoiced && forGeneration)
             throw new BusinessRuleException($"Hóa đơn của phòng {room.Number} tháng {request.Month}/{request.Year} đã tồn tại.");
+
+        // For Preview on an already-invoiced room, keep original list to avoid dividing by zero.
+        var targetContracts = billableContracts.Count > 0 ? billableContracts : contracts;
 
         if (existing is not null)
         {
@@ -315,7 +342,7 @@ public class BillingService
                 throw new BusinessRuleException(
                     "Chỉ số đã nhập khác với chỉ số đã ghi nhận trong tháng này.");
 
-            return new RoomBill(room, request.Month, request.Year, contracts, invoiced, existing,
+            return new RoomBill(room, request.Month, request.Year, targetContracts, invoiced, existing,
                 existing.PreviousElectric, existing.PreviousWater, existing.ElectricReading, existing.WaterReading);
         }
 
@@ -328,7 +355,7 @@ public class BillingService
         if (newElectric < room.LastElectricReading || newWater < room.LastWaterReading)
             throw new BusinessRuleException("Chỉ số mới không được thấp hơn chỉ số trước đó.");
 
-        return new RoomBill(room, request.Month, request.Year, contracts, invoiced, null,
+        return new RoomBill(room, request.Month, request.Year, targetContracts, invoiced, null,
             room.LastElectricReading, room.LastWaterReading, newElectric, newWater);
     }
 

@@ -44,14 +44,33 @@ public class StudentService
 
     public async Task<List<StudentDto>> ListAsync(string? search, CancellationToken ct = default)
     {
+        var query = BuildListQuery(search);
+        var students = await query.OrderBy(x => x.StudentCode).ToListAsync(ct);
+        return await AttachRoomsAsync(students, ct);
+    }
+
+    public async Task<PagedResult<StudentDto>> ListPagedAsync(
+        string? search,
+        int page,
+        int pageSize,
+        CancellationToken ct = default)
+    {
+        var paged = await BuildListQuery(search)
+            .OrderBy(x => x.StudentCode)
+            .ToPagedResultAsync(page, pageSize, ct);
+        var items = await AttachRoomsAsync(paged.Items, ct);
+        return new PagedResult<StudentDto>(items, paged.Page, paged.PageSize, paged.TotalCount, paged.TotalPages);
+    }
+
+    private IQueryable<Student> BuildListQuery(string? search)
+    {
         var query = _db.Students.AsQueryable();
         if (!string.IsNullOrWhiteSpace(search))
         {
             var s = search.Trim().ToLower();
             query = query.Where(x => x.StudentCode.ToLower().Contains(s) || x.FullName.ToLower().Contains(s));
         }
-        var students = await query.OrderBy(x => x.StudentCode).ToListAsync(ct);
-        return await AttachRoomsAsync(students, ct);
+        return query;
     }
 
     public async Task<StudentDto> GetAsync(Guid id, CancellationToken ct = default)

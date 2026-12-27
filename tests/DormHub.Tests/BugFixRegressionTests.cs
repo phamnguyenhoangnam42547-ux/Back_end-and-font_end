@@ -444,4 +444,39 @@ public class BugFixRegressionTests
         clock.UtcNow = clock.UtcNow.AddMinutes(2);
         Assert.Null(await cache.GetAsync(null));
     }
+
+    [Fact]
+    public async Task Billing_InvoicedResidentTransferringIntoNewRoom_StillBillsRoommate()
+    {
+        var (db, clock, rooms, contracts, billing, _, _, _) = CreateEnv();
+        using var _ = db;
+        var today = ((IClock)clock).Today;
+        var b = await rooms.CreateBuildingAsync(new CreateBuildingRequest("Block A", null));
+        var a101 = await rooms.CreateRoomAsync(new CreateRoomRequest(b.Id, "A101", 2, 300_000m));
+        var a102 = await rooms.CreateRoomAsync(new CreateRoomRequest(b.Id, "A102", 2, 300_000m));
+        var lan = new Student("SV001", "Lan", null, null);
+        var hoa = new Student("SV002", "Hoa", null, null);
+        db.Students.AddRange(lan, hoa);
+        await db.SaveChangesAsync();
+
+        var cLan = await contracts.CreateAsync(new CreateContractRequest(lan.Id, a101.Id, today, today.AddMonths(3)));
+        await contracts.ConfirmByStaffAsync(cLan.Id);
+        await contracts.ConfirmByStudentAsync(cLan.Id, lan.Id);
+
+        var cHoa = await contracts.CreateAsync(new CreateContractRequest(hoa.Id, a102.Id, today, today.AddMonths(3)));
+        await contracts.ConfirmByStaffAsync(cHoa.Id);
+        await contracts.ConfirmByStudentAsync(cHoa.Id, hoa.Id);
+
+        // Lan is already billed for this month in A101
+        await billing.GenerateForRoomAsync(new GenerateInvoicesRequest(a101.Id, today.Month, today.Year, 50m, 2m));
+
+        // Lan transfers into A102 where Hoa has not been billed yet
+        await rooms.TransferRoomAsync(new TransferRoomRequest(cLan.Id, a102.Id));
+
+        // Billing A102 must still succeed for Hoa without double-billing Lan
+        var a102Invoices = await billing.GenerateForRoomAsync(
+            new GenerateInvoicesRequest(a102.Id, today.Month, today.Year, 60m, 3m));
+        var only = Assert.Single(a102Invoices);
+        Assert.Equal("SV002", only.StudentCode);
+    }
 }

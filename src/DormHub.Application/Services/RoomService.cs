@@ -168,6 +168,21 @@ public class RoomService
         return vacant;
     }
 
+    public async Task<PagedResult<RoomDto>> ListPagedAsync(
+        bool onlyWithVacancy,
+        Guid? buildingId,
+        int page,
+        int pageSize,
+        CancellationToken ct = default)
+    {
+        var (safePage, safeSize) = PaginationExtensions.Normalize(page, pageSize);
+        var all = await ListAsync(onlyWithVacancy, buildingId, ct);
+        var totalCount = all.Count;
+        var totalPages = totalCount == 0 ? 0 : (int)Math.Ceiling(totalCount / (double)safeSize);
+        var items = all.Skip((safePage - 1) * safeSize).Take(safeSize).ToList();
+        return new PagedResult<RoomDto>(items, safePage, safeSize, totalCount, totalPages);
+    }
+
     public async Task<RoomDto> GetAsync(
         Guid id,
         CancellationToken ct = default)

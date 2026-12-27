@@ -4,6 +4,15 @@ using DormHub.Domain.Entities;
 
 namespace DormHub.Application.Dtos;
 
+// ---- Common ----
+/// <summary>Standard paginated response returned by <c>/paged</c> list endpoints.</summary>
+public record PagedResult<T>(
+    List<T> Items,
+    int Page,
+    int PageSize,
+    int TotalCount,
+    int TotalPages);
+
 // ---- Auth ----
 public record LoginRequest(string Username, string Password);
 public record LoginResponse(string AccessToken, DateTime ExpiresAtUtc, string Role, Guid? StudentId);

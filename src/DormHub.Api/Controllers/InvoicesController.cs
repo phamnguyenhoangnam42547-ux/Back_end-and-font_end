@@ -35,6 +35,18 @@ public class InvoicesController : ControllerBase
         [FromQuery] InvoiceStatus? status, CancellationToken ct) =>
         Ok(await _invoices.ListAsync(month, year, status, null, ct));
 
+    /// <summary>Paginated list of invoices (page starts at 1, max pageSize 100).</summary>
+    [HttpGet("invoices/paged")]
+    [Authorize(Roles = "Admin,Manager")]
+    public async Task<ActionResult<PagedResult<InvoiceDto>>> ListPaged(
+        [FromQuery] int? month,
+        [FromQuery] int? year,
+        [FromQuery] InvoiceStatus? status,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = PaginationExtensions.DefaultPageSize,
+        CancellationToken ct = default) =>
+        Ok(await _invoices.ListPagedAsync(month, year, status, null, page, pageSize, ct));
+
     [HttpGet("invoices/{id:guid}")]
     [Authorize]
     public async Task<ActionResult<InvoiceDto>> Get(Guid id, CancellationToken ct) =>

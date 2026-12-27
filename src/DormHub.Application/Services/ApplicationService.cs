@@ -68,14 +68,29 @@ public class ApplicationService
     }
 
     public async Task<List<ApplicationDto>> ListAsync(ApplicationStatus? status, Guid? studentId,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        await BuildListQuery(status, studentId)
+            .OrderByDescending(a => a.SubmittedAtUtc).ThenBy(a => a.Id)
+            .Select(Projection).ToListAsync(ct);
+
+    public async Task<PagedResult<ApplicationDto>> ListPagedAsync(
+        ApplicationStatus? status,
+        Guid? studentId,
+        int page,
+        int pageSize,
+        CancellationToken ct = default) =>
+        await BuildListQuery(status, studentId)
+            .OrderByDescending(a => a.SubmittedAtUtc)
+            .ThenBy(a => a.Id)
+            .Select(Projection)
+            .ToPagedResultAsync(page, pageSize, ct);
+
+    private IQueryable<DormApplication> BuildListQuery(ApplicationStatus? status, Guid? studentId)
     {
         var query = _db.Applications.AsQueryable();
         if (status is not null) query = query.Where(a => a.Status == status);
         if (studentId is not null) query = query.Where(a => a.StudentId == studentId);
-
-        return await query.OrderByDescending(a => a.SubmittedAtUtc).ThenBy(a => a.Id)
-            .Select(Projection).ToListAsync(ct);
+        return query;
     }
 
     /// <param name="requesterStudentId">Student asking for the application; null when the caller is staff.</param>

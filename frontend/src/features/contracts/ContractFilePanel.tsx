@@ -48,26 +48,32 @@ const formatBytes = (bytes: number) => {
 /** Quản lý tệp hợp đồng đã ký (PDF/ảnh) đính kèm theo từng hợp đồng. */
 export default function ContractFilePanel({ contractId, isAdmin, onChanged }: Props) {
   const [meta, setMeta] = useState<ContractFileInfo | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [settledContractId, setSettledContractId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const loading = settledContractId !== contractId;
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    setError("");
-    setMessage("");
     getContractFileMeta(contractId)
       .then((info) => {
-        if (!cancelled) setMeta(info);
+        if (!cancelled) {
+          setMeta(info);
+          setError("");
+          setMessage("");
+        }
       })
       .catch((err: unknown) => {
-        if (!cancelled) setError(getErrorMessage(err, "Không thể tải thông tin tệp đính kèm."));
+        if (!cancelled) {
+          setMeta(null);
+          setMessage("");
+          setError(getErrorMessage(err, "Không thể tải thông tin tệp đính kèm."));
+        }
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) setSettledContractId(contractId);
       });
     return () => {
       cancelled = true;

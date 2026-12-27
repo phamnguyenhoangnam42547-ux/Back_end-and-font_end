@@ -45,6 +45,17 @@ public class ApplicationsController : ControllerBase
         [FromQuery] Guid? studentId, CancellationToken ct) =>
         Ok(await _applications.ListAsync(status, studentId, ct));
 
+    /// <summary>Paginated list of dormitory applications (page starts at 1, max pageSize 100).</summary>
+    [HttpGet("paged")]
+    [Authorize(Roles = "Admin,Manager")]
+    public async Task<ActionResult<PagedResult<ApplicationDto>>> ListPaged(
+        [FromQuery] ApplicationStatus? status,
+        [FromQuery] Guid? studentId,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = PaginationExtensions.DefaultPageSize,
+        CancellationToken ct = default) =>
+        Ok(await _applications.ListPagedAsync(status, studentId, page, pageSize, ct));
+
     /// <summary>Application details. Students may only view their own.</summary>
     [HttpGet("{id:guid}")]
     [Authorize]
